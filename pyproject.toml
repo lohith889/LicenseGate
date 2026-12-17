@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-settings>=2.3",
     "sqlalchemy>=2.0",
     "cryptography>=42",
+    "pyyaml>=6",
 ]
 
 [project.optional-dependencies]
@@ -24,6 +25,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
+    "llm: calls the real Groq API (uses the daily request budget)",
     "network: calls real vendor or public test hosts over the internet",
 ]
 
@@ -37,7 +39,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "BLE"]
 ignore = ["S101"]  # assert is fine in tests
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S104", "S105", "S106", "S311"]
+"tests/**" = ["S104", "S105", "S106", "S311", "E501"]
 
 [tool.mypy]
 python_version = "3.11"

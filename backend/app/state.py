@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.compiler.schema import LicensePolicy
 from app.config import Settings
 from app.security.http_client import TransportPolicy, make_client
 from app.security.vault import Vault
@@ -26,6 +28,10 @@ class LGState:
     vault: Vault
     client_factory: ClientFactory = default_client_factory
     _clients: dict[TransportPolicy, httpx.AsyncClient] = field(default_factory=dict)
+    # Active, human-approved policies by vendor slug (the proxy's in-memory lookup from Phase 3).
+    policies: dict[str, LicensePolicy] = field(default_factory=dict)
+    # Returns the LLM client for contract extraction; replaced by a double in tests.
+    llm_factory: Callable[[], Any] | None = None
 
     def client_for(self, policy: TransportPolicy) -> httpx.AsyncClient:
         """One pooled client per distinct transport policy."""

@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     # It never relaxes outbound TLS verification.
     dev_mode: bool = False
 
+    # Contract extraction (offline compiler only; never used on the request path).
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+    # When true, the person who created a draft cannot approve it.
+    four_eyes: bool = False
+
     upstream_timeout_seconds: float = 15.0
     max_request_body_bytes: int = 5_000_000
     max_response_body_bytes: int = 20_000_000

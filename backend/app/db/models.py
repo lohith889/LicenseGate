@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Integer, LargeBinary, String
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -92,3 +92,49 @@ class ComplianceFinding(Base):
     rule_id: Mapped[str] = mapped_column(String(48))
     evidence_redacted: Mapped[str] = mapped_column(String(2000))
     status: Mapped[str] = mapped_column(String(24), default="open")
+
+
+class License(Base):
+    """A versioned policy for one vendor (PLAN.md 3.5). Approved versions are immutable."""
+
+    __tablename__ = "licenses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_slug: Mapped[str] = mapped_column(String(64), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    # draft | in_review | changes_requested | approved | active | rejected | superseded
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    archetype: Mapped[str] = mapped_column(String(24))
+    policy: Mapped[dict[str, Any]] = mapped_column(JSON)
+    compiled_policy_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    field_meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    confirmed_fields: Mapped[list[str]] = mapped_column(JSON, default=list)
+    acknowledged_warnings: Mapped[list[str]] = mapped_column(JSON, default=list)
+    validator_snapshot: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    source_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    source_excerpt: Mapped[str] = mapped_column(Text)
+    parent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    approved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    version_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    activation_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40))
+    updated_at: Mapped[str] = mapped_column(String(40))
+
+
+class PolicyReview(Base):
+    """Immutable record of one human decision on a draft."""
+
+    __tablename__ = "policy_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    license_id: Mapped[int] = mapped_column(ForeignKey("licenses.id"), index=True)
+    decided_at: Mapped[str] = mapped_column(String(40))
+    reviewer: Mapped[str] = mapped_column(String(64))
+    # submitted | edited | confirmed | approved | rejected | changes_requested | activated
+    decision: Mapped[str] = mapped_column(String(24))
+    reason: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    field_edits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    low_confidence_confirmed: Mapped[list[str]] = mapped_column(JSON, default=list)
+    validator_snapshot: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)

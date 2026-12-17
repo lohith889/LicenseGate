@@ -188,7 +188,7 @@ DriftPilot's `usage.py` is a good safety model (never executes code, byte-exact 
 | top level | `vendor`, `license_id`, `renewal_date`, `base_url` | Identity and upstream address (`https://` only) |
 | `billing` | `meter` | `requests`, `burst`, `spend_usd`, `tokens` or `seats` |
 | `billing` | `hard_cap` | `true` only for a real contractual cutoff; gates `block` |
-| `billing` | `monthly_quota` / `burst_limit` / `monthly_budget_usd` | Limit matching the meter |
+| `billing` | `daily_quota` / `monthly_quota` / `burst_limit` / `monthly_budget_usd` | Limit matching the meter; if both quotas are set the daily one drives `quota_pct` |
 | `billing` | pricing fields | `overage_per_1k_usd`, `cost_per_burst_usd`, `price_per_1k_tokens` |
 | `billing` | `internal_allowance` | Team or service budget below the real quota |
 | `limits` | `requests_per_minute` | Sliding-window ceiling, independent of the monthly meter |
@@ -205,7 +205,7 @@ DriftPilot's `usage.py` is a good safety model (never executes code, byte-exact 
 **Archetype templates** pre-fill a rule list the admin edits: `hard_quota`, `burst_billed`, `pay_as_you_go`, `flat_fee_seats`.
 
 ### 4.2 Validator codes
-`LG-E101` caching forbidden by invariants · `LG-E102` failover target has weaker terms · `LG-E103` `block` without `hard_cap` · `LG-E104` downgrade target not in the same contract · `LG-E105` non-HTTPS vendor or failover URL · `LG-E106` TLS verification disabled, `min_tls` below 1.2, or `on_cert_error` weakened · `LG-E107` `on_limit: block` without `hard_cap` and without operator acknowledgement · `LG-E108` invalid vendor auth configuration (style unknown, key or header/param name missing) · `LG-W201` unreachable rule · `LG-W202` certificate expires within 30 days · `LG-W203` `block` chosen for a `critical` vendor (shows lost traffic vs overage cost).
+`LG-E101` caching forbidden by invariants · `LG-E102` failover target has weaker terms · `LG-E103` `block` without `hard_cap` · `LG-E104` downgrade target not in the same contract · `LG-E105` non-HTTPS vendor or failover URL · `LG-E106` TLS verification disabled, `min_tls` below 1.2, or `on_cert_error` weakened · `LG-E107` `on_limit: block` without `hard_cap` and without operator acknowledgement · `LG-E108` invalid vendor auth configuration (style unknown, key or header/param name missing) · `LG-W201` unreachable rule · `LG-W202` certificate expires within 30 days · `LG-W203` `block` chosen for a `critical` vendor (shows lost traffic vs overage cost) · `LG-W204` request meter with no quota set · `LG-E100` policy does not match the schema · `LG-E110` rule parameters invalid for the action · `LG-E111` trigger metric has no matching limit in `billing` · `LG-E112` no allowed environments · `LG-E113` `allow_overage` without a cap.
 
 ### 4.3 Illustrative policies
 

@@ -111,6 +111,9 @@ Admin calls use `Authorization: Bearer <LG_ADMIN_TOKEN>`; services call `https:/
 - New codes: `LG-E100` schema, `E110` rule params, `E111` trigger without a matching limit, `E112` no environments, `E113` overage without cap, `W204` no quota (all in PLAN.md 4.2).
 - Critical + hard-capped vendors default to `defer`; standard + hard cap to `degrade`; optional + hard cap to `block`; no hard cap to `allow_overage` (critical) or `require_approval`.
 
+### Findings from repeated real-LLM runs (Groq requests used so far today: about 15 of 100)
+- The model sometimes joins two real sentences with `...` in one quote, and sometimes paraphrases a table label (for example 'Requests/month') that is not on the page. The verifier now accepts quotes whose every fragment, split at `...`, is found in order, and still zeroes anything invented. Wording varies between runs, so the real-LLM test asserts the invariant (unverified values have confidence 0 and need human confirmation; the key quota facts are verified), not exact quotes.
+
 ### PDF and document intake (added after Phase 2 review)
 - Entry points: `POST /api/licenses/compile-pdf` (raw PDF body), `source_url` pointing at a PDF, and `python scripts/compile_doc.py --slug S --base-url U --file vendor_docs/x.pdf` (or `--url`). Third-party documents go in the gitignored `vendor_docs/` folder; do not commit them.
 - Tests: generated PDFs (text, multi-page citations, scanned, encrypted, corrupt, oversized, slow) and a real public PDF over TLS. 195 passed, 1 skipped in the non-LLM suite.

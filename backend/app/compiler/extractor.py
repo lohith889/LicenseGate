@@ -173,15 +173,37 @@ def _norm(s: str) -> str:
     return re.sub(r"[\s\W_]+", " ", s).strip()
 
 
+_ELLIPSIS = re.compile(r"\.{3,}|\u2026|\[\.\.\.\]")
+_MIN_FRAGMENT = 8
+
+
+def _fragments(quote: str) -> list[str]:
+    """Pieces of a quote split at ellipses, normalized. Quotes may skip text, never invent it."""
+    return [f for f in (_norm(p) for p in _ELLIPSIS.split(quote)) if f]
+
+
 def quote_in_source(quote: str, source: str) -> bool:
-    q = _norm(quote)
-    return len(q) >= 8 and q in _norm(PAGE_MARK.sub("", source))
+    """True when every fragment of the quote (split at '...') appears in the source, in order."""
+    fragments = _fragments(quote)
+    if not fragments or max(len(f) for f in fragments) < _MIN_FRAGMENT:
+        return False
+    haystack = _norm(PAGE_MARK.sub("", source))
+    cursor = 0
+    for fragment in fragments:
+        at = haystack.find(fragment, cursor)
+        if at < 0:
+            return False
+        cursor = at + len(fragment)
+    return True
 
 
 def _find_page(quote: str, pages: dict[int, str]) -> int | None:
-    q = _norm(quote)
+    fragments = _fragments(quote)
+    if not fragments:
+        return None
+    longest = max(fragments, key=len)
     for number, text in pages.items():
-        if q and q in _norm(text):
+        if longest in _norm(text):
             return number
     return None
 

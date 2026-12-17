@@ -210,3 +210,20 @@ def test_build_draft_directly_from_extraction_object() -> None:
     ex = Extraction.model_validate(good_llm_output())
     draft = build_draft("resend", "https://api.resend.com", ex, SOURCE)
     assert draft.archetype == "hard_quota"
+
+
+def test_quote_with_ellipsis_accepted_only_if_every_fragment_is_real() -> None:
+    real = "Free accounts can send 100 emails per day ... the email is not queued"
+    assert quote_in_source(real, SOURCE)
+    assert quote_in_source("Free accounts can send 100 emails per day [...] not queued.", SOURCE)
+    assert quote_in_source("Free accounts can send 100 emails per day\u2026 email is not queued",
+                           SOURCE)
+    # one invented fragment makes the whole quote unverifiable
+    assert not quote_in_source("Free accounts can send 100 emails per day ... and unlimited "
+                               "burst traffic is welcome", SOURCE)
+    # fragments out of document order are not a single coherent quote
+    assert not quote_in_source("the email is not queued ... Free accounts can send 100 emails "
+                               "per day", SOURCE)
+    # an ellipsis cannot be used to smuggle in a tiny unverifiable quote
+    assert not quote_in_source("... ...", SOURCE)
+    assert not quote_in_source("abc ... def", SOURCE)

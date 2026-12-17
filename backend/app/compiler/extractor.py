@@ -18,6 +18,7 @@ from typing import Any, Protocol
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from app.compiler.pdf import PAGE_MARK, split_pages
 from app.compiler.schema import METERS, Billing, Invariants, LicensePolicy, Limits, Ops
 from app.compiler.templates import classify, default_on_limit, starter_rules
 from app.security.http_client import TransportPolicy, make_client
@@ -174,7 +175,15 @@ def _norm(s: str) -> str:
 
 def quote_in_source(quote: str, source: str) -> bool:
     q = _norm(quote)
-    return len(q) >= 8 and q in _norm(source)
+    return len(q) >= 8 and q in _norm(PAGE_MARK.sub("", source))
+
+
+def _find_page(quote: str, pages: dict[int, str]) -> int | None:
+    q = _norm(quote)
+    for number, text in pages.items():
+        if q and q in _norm(text):
+            return number
+    return None
 
 
 def _coerce(name: str, value: Any) -> Any:
@@ -229,10 +238,12 @@ class FieldMeta:
     quote: str = ""
     confidence: float = 0.0
     note: str = ""
+    page: int | None = None  # PDF page the quote was found on, when the source has pages
 
     def as_dict(self) -> dict[str, Any]:
         return {"path": self.path, "source": self.source, "value": self.value,
-                "quote": self.quote, "confidence": self.confidence, "note": self.note}
+                "quote": self.quote, "confidence": self.confidence, "note": self.note,
+                "page": self.page}
 
 
 @dataclass
@@ -268,10 +279,12 @@ ALWAYS_FLAGGED_DEFAULTS = {"legal_invariants.max_cache_ttl_seconds",
 
 
 def build_draft(slug: str, base_url: str, extraction: Extraction, source_text: str, *,
-                criticality: str = "standard", min_tls: str = "1.2") -> Draft:
+                criticality: str = "standard", min_tls: str = "1.2",
+                pages: dict[int, str] | None = None) -> Draft:
     """Turn an extraction into a draft policy. Never trusts an uncited or malformed value."""
     meta: dict[str, FieldMeta] = {}
     values: dict[str, Any] = {}
+    pages = pages if pages is not None else split_pages(source_text)
 
     for name in FIELDS:
         cited: Cited = getattr(extraction, name)
@@ -291,7 +304,7 @@ def build_draft(slug: str, base_url: str, extraction: Extraction, source_text: s
             continue
         values[name] = value
         meta[path] = FieldMeta(path, "llm", value=value, quote=cited.quote,
-                               confidence=cited.confidence)
+                               confidence=cited.confidence, page=_find_page(cited.quote, pages))
 
     billing = Billing(
         meter=values.get("meter", "requests"),
@@ -341,4 +354,6 @@ async def extract_draft(slug: str, base_url: str, source_text: str, llm: LLMClie
         raise ExtractionError("LG_LLM_BAD_OUTPUT",
                               f"LLM output does not match the schema ({len(exc.errors())} errors)"
                               ) from exc
-    return build_draft(slug, base_url, extraction, excerpt, criticality=criticality), excerpt
+    draft = build_draft(slug, base_url, extraction, excerpt, criticality=criticality,
+                        pages=split_pages(source_text))
+    return draft, excerpt

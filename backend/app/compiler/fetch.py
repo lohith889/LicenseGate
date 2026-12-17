@@ -18,11 +18,13 @@ from urllib.parse import urljoin, urlsplit
 import httpcore
 import httpx
 
+from app.compiler.pdf import MAX_PDF_BYTES, PdfError, pdf_to_text
 from app.security.http_client import TransportPolicy, build_ssl_context
 
 MAX_BYTES = 3_000_000
 MAX_REDIRECTS = 3
-TEXT_TYPES = ("text/html", "text/plain", "text/markdown", "application/xhtml+xml")
+TEXT_TYPES = ("text/html", "text/plain", "text/markdown", "application/xhtml+xml",
+              "application/pdf")
 
 
 class FetchError(Exception):
@@ -139,17 +141,23 @@ async def fetch_text(url: str, *, timeout: float = 20.0, max_bytes: int = MAX_BY
                 ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
                 if ctype not in TEXT_TYPES:
                     raise FetchError("LG_FETCH_TYPE", f"content type '{ctype}' is not supported "
-                                     "(paste the text instead; PDFs are not parsed yet)")
+                                     "(paste the text instead)")
+                limit = max(max_bytes, MAX_PDF_BYTES) if ctype == "application/pdf" else max_bytes
                 declared = resp.headers.get("content-length")
-                if declared and declared.isdigit() and int(declared) > max_bytes:
-                    raise FetchError("LG_FETCH_TOO_LARGE", f"page exceeds {max_bytes} bytes")
+                if declared and declared.isdigit() and int(declared) > limit:
+                    raise FetchError("LG_FETCH_TOO_LARGE", f"document exceeds {limit} bytes")
                 body = bytearray()
                 async for chunk in resp.aiter_bytes():
                     body.extend(chunk)
-                    if len(body) > max_bytes:
-                        raise FetchError("LG_FETCH_TOO_LARGE", f"page exceeds {max_bytes} bytes")
+                    if len(body) > limit:
+                        raise FetchError("LG_FETCH_TOO_LARGE", f"document exceeds {limit} bytes")
             finally:
                 await resp.aclose()
+            if ctype == "application/pdf":
+                try:
+                    return await pdf_to_text(bytes(body))
+                except PdfError as exc:
+                    raise FetchError(exc.code, str(exc)) from exc
             text = decode_body(bytes(body), resp.headers.get("content-type", ""))
             return html_to_text(text) if ctype != "text/plain" and ctype != "text/markdown" \
                 else normalize_text(text)

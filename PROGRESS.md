@@ -97,7 +97,7 @@ Admin calls use `Authorization: Bearer <LG_ADMIN_TOKEN>`; services call `https:/
 ### Not verified / gaps (carry forward)
 1. **Real Groq limits on this key** (read from response headers on 2026-12-18): `openai/gpt-oss-120b` allows **100 requests/day and 8,000 tokens/minute**. Hence one request per contract and a 12,000-character excerpt. Re-check on the Groq console; do not run the LLM tests in a loop.
 2. **Derived values:** the model sometimes derives a number (for example Ticketmaster 5/s became `requests_per_minute: 300`). The quote is real but the arithmetic is the model's; reviewers should treat such values as proposals.
-3. **PDFs are not parsed** (HTML and plain text only) and JavaScript-rendered pages return no text.
+3. **PDFs:** the text layer is parsed (`compiler/pdf.py`, pypdf; page markers give page-aware citations). Scanned PDFs are refused (`LG_PDF_NO_TEXT`, no OCR by decision). Limits: 15 MB, 80 pages, 30 s. JavaScript-rendered web pages still return no text; paste the text or use a PDF.
 4. **Roles are not enforced:** the actor comes from the `X-LG-Actor` header behind one admin token. Four-eyes compares actor strings, so it is a process control until Phase 5 adds real users.
 5. **Edits create no new version** while a draft is in review (PLAN 3.5 says edits make new versions): edits change the draft in place with a full record in `policy_reviews`; once approved, versions are immutable and changes need a new draft (re-extract). Decision below.
 6. **In-process policy lookup only:** Redis pub/sub hot-reload comes with Phase 3; `policies` is rebuilt on activation and on startup. No Docker here, so PostgreSQL and Redis remain untested.
@@ -110,6 +110,11 @@ Admin calls use `Authorization: Bearer <LG_ADMIN_TOKEN>`; services call `https:/
 - Unstated optional values (burst limit, budget, per-minute limit) stay unset and are not flagged; the validator warns (`LG-W204`) if a request meter has no quota.
 - New codes: `LG-E100` schema, `E110` rule params, `E111` trigger without a matching limit, `E112` no environments, `E113` overage without cap, `W204` no quota (all in PLAN.md 4.2).
 - Critical + hard-capped vendors default to `defer`; standard + hard cap to `degrade`; optional + hard cap to `block`; no hard cap to `allow_overage` (critical) or `require_approval`.
+
+### PDF and document intake (added after Phase 2 review)
+- Entry points: `POST /api/licenses/compile-pdf` (raw PDF body), `source_url` pointing at a PDF, and `python scripts/compile_doc.py --slug S --base-url U --file vendor_docs/x.pdf` (or `--url`). Third-party documents go in the gitignored `vendor_docs/` folder; do not commit them.
+- Tests: generated PDFs (text, multi-page citations, scanned, encrypted, corrupt, oversized, slow) and a real public PDF over TLS. 195 passed, 1 skipped in the non-LLM suite.
+- Waiting on the team: policy PDFs for the nine vendors (Ticketmaster, Geoapify, Calendarific, OpenWeather, Open-Meteo, OpenRouteService, Frankfurter, Resend, Groq). Not blocking: Phase 3 does not need them. Once supplied, run `compile_doc.py` per vendor, review in the queue, and resolve the "unverified" flags in PLAN.md 6.2 (Ticketmaster and Geoapify caching terms, Open-Meteo limits, Groq limits).
 
 ## Next step (Phase 3)
 Build enforcement in `backend/app/proxy/`: `meters.py` (request counters per daily/monthly window, sliding burst windows, spend/token ledger, internal allowances) and `policy_engine.py` as the pure `decide(request_ctx, meter_state, policy) -> Decision`, using `LGState.policies` (active policies only). Write the table-driven tests for the engine first (same load sweep for several vendor archetypes), then plug it into `proxy/router.py` between key resolution and forwarding, honoring `activation_mode` (`observe` logs the decision but does not enforce). Redis is optional behind an interface because Docker is not installed here; implement an in-memory store first and a Redis store second.

@@ -36,3 +36,6 @@ Thumbs.db
 # Packaging
 *.egg-info/
 build/
+
+# Third-party vendor documents stay local
+vendor_docs/

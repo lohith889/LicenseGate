@@ -89,3 +89,10 @@ def test_keyed_vendor_geoapify(real_client, register, issue_key) -> None:  # typ
     assert r.status_code == 200, r.text
     assert vendor_key not in r.text
     assert r.json().get("features")
+
+
+async def test_real_world_pdf_is_parsed() -> None:
+    """A real public PDF (6-page IRS form) parses into page-tagged text over verified TLS."""
+    from app.compiler.fetch import fetch_text
+    text = await fetch_text("https://www.irs.gov/pub/irs-pdf/fw9.pdf")
+    assert text.count("[[page ") == 6 and "Taxpayer" in text

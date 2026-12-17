@@ -74,7 +74,7 @@ async def test_fetch_returns_text_and_strips_scripts() -> None:
     assert "alert(1)" not in text and "menu" not in text and ".a{}" not in text
 
 
-@pytest.mark.parametrize("ctype", ["application/pdf", "application/octet-stream", "image/png"])
+@pytest.mark.parametrize("ctype", ["application/octet-stream", "image/png", "application/zip"])
 async def test_unsupported_content_types(ctype: str) -> None:
     vendor = EchoVendor(body=b"%PDF", extra_headers={"content-type": ctype})
     with pytest.raises(FetchError) as err:

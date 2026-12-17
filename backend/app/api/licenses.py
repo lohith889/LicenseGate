@@ -15,6 +15,7 @@ from app.api.admin import require_admin
 from app.compiler import review
 from app.compiler.extractor import ExtractionError, GroqClient, LLMClient, extract_draft
 from app.compiler.fetch import FetchError, fetch_text
+from app.compiler.pdf import MAX_PDF_BYTES, PdfError, pdf_to_text
 from app.compiler.policy_store import active_policies, refresh
 from app.compiler.validator import parse_policy, validate_policy
 from app.db.models import License, PolicyReview, Vendor
@@ -89,6 +90,34 @@ def _brief(lic: License) -> dict[str, Any]:
 async def compile_license(body: CompileIn, request: Request) -> dict[str, Any]:
     st = _st(request)
     lic = await _compile(st, body, _actor(request))
+    with st.sessions() as s:
+        return review.review_view(s, review.get_license(s, lic.id))
+
+
+@router.post("/compile-pdf", status_code=201)
+async def compile_pdf(request: Request, vendor_slug: str, base_url: str,
+                      criticality: str = "standard") -> dict[str, Any]:
+    """Compile from an uploaded PDF (raw body, ``Content-Type: application/pdf``).
+
+    Only the PDF's text layer is read; scanned PDFs are refused with a clear error.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_PDF_BYTES:
+        raise LGError(413, "LG_PDF_TOO_LARGE", f"the PDF exceeds {MAX_PDF_BYTES} bytes")
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_PDF_BYTES:
+            raise LGError(413, "LG_PDF_TOO_LARGE", f"the PDF exceeds {MAX_PDF_BYTES} bytes")
+        chunks.append(chunk)
+    try:
+        text = await pdf_to_text(b"".join(chunks))
+    except PdfError as exc:
+        raise LGError(422, exc.code, str(exc)) from exc
+    st = _st(request)
+    lic = await _compile(st, CompileIn(vendor_slug=vendor_slug, base_url=base_url,
+                                       source_text=text, criticality=criticality), _actor(request))
     with st.sessions() as s:
         return review.review_view(s, review.get_license(s, lic.id))
 

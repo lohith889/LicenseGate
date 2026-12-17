@@ -1,0 +1,22 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m ruff check backend scripts tests
+      - run: python -m mypy
+      - name: Unit tests
+        run: python -m pytest -q -m "not network"
+      - name: Network tests (real public hosts)
+        run: python -m pytest -q -m network -rs
+        continue-on-error: true  # depends on third-party hosts; failures are reported, not hidden

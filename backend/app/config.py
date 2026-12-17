@@ -1,0 +1,28 @@
+"""Runtime settings, read from the environment (prefix ``LG_``) or a gitignored ``.env`` file."""
+
+from __future__ import annotations
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="LG_", env_file=".env", extra="ignore")
+
+    # SQLite is the local default; the deployed stack points this at PostgreSQL.
+    database_url: str = "sqlite:///./licensegate.db"
+
+    # Fernet key (urlsafe base64, 32 bytes) encrypting vendor keys at rest. Never stored in the DB.
+    master_key: SecretStr
+    # Secret for HMAC hashing of virtual keys (and, later, scanner fingerprints).
+    key_hmac_secret: SecretStr
+    # Bearer token for the admin API until Phase 5 adds users and roles.
+    admin_token: SecretStr
+
+    # Dev mode only relaxes the *listener* check in scripts/run_gate.py (plain HTTP on loopback).
+    # It never relaxes outbound TLS verification.
+    dev_mode: bool = False
+
+    upstream_timeout_seconds: float = 15.0
+    max_request_body_bytes: int = 5_000_000
+    max_response_body_bytes: int = 20_000_000

@@ -328,7 +328,15 @@ History now rejects incomplete hunks and extra body lines. In test_history_corpu
 - **Resend live:** one test reservation email was sent through the gate to the confirmed test address (Resend returned an id; the email itself was not checked in an inbox).
 - Not done: Frankfurter policy; Ticketmaster and OpenRouteService keys; move to enforce.
 
-## Next step (Phase 6)
+## Next step (current)
+
+**Phase 7, scene 2:** pre-commit or IDE scanner flags a direct vendor call with file and line, and offers a patch that routes it through the gate with a virtual key. Start from `backend/app/scanner/` (the scanner already reports file, line and vendor) and `backend/app/devcli.py` (the developer CLI). Do not add a new vendor.
+
+**Open items, deferred by the user (see "Phase 6 open items" below):** live Resend deferral; alert delivery; reconciliation with the Geoapify dashboard figure; Tickets.dev and Groq limit confirmations.
+
+Everything in the log below this heading is historical. Current status is in the phase table at the top of this file.
+
+## Phase log (historical, Phase 6 and earlier)
 
 Console follow-up: reproduced HTTP 422 on the optional name with an internal space. Rebuilt the console to trim surrounding whitespace, explain the allowed characters and preserve the token during local name correction. Seven console and browser tests passed, including correction in Chrome. The full suite was not rerun for this UI change.
 

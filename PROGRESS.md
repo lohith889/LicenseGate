@@ -419,6 +419,11 @@ The gate (mTLS required, port 8443) and TableTonight (port 8000) were restarted 
 
 `POST /api/licenses/{id}/retire` (console: `/api/console/licenses/{id}/retire`, admin only) takes an **active** policy out of service with no replacement. It needs a non-empty reason (422 `LG_REASON_REQUIRED`), sets the version to `superseded` (history kept), writes a `retired` review record and `license.retired` audit entry, and reloads the proxy's policy set so the vendor is refused with `LG_NO_POLICY` when `require_policy` is on. Non-active versions get 409 `LG_STATE_INVALID`. Tests: `tests/unit/test_retire.py` (3). Offline suite: 695 passed, 20 deselected; ruff and mypy clean. The Ticketmaster retirement (#1) was done before this with a one-off script; it is not re-run.
 
+### Tickets.dev sandbox check and Resend deferral (2026-12-18)
+
+- **Tickets.dev key:** `tickets-sandbox` added to the forwarded response headers. Our vault key through the gate returned HTTP 200 with no `tickets-sandbox` header. The public sandbox key `tk_test_sandbox` queried directly returned `total: 0` for "New York", while our key returned 68,306 events. The sandbox key and our key therefore return different data, so ours is not the sandbox key. The header is not set on this endpoint, so it cannot prove the key type alone.
+- **Resend live deferral: not run.** Two blockers. (1) Resend is in observe mode, so the gate never defers; deferral only happens in enforce mode. (2) In enforce mode the PII guard runs first and refuses any request with a recipient address (`LG_PII_BLOCKED`), so a deferral test with a personal recipient never reaches the quota check. A live deferral test needs either a recipient with no personal data (a test address that is not personal) or a decision on `pii_allowed`. Deferral is covered by the offline integration test with the test double. Sending real emails to exhaust an allowance was not done.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

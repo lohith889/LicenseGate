@@ -38,7 +38,7 @@ REQUEST_HEADER_ALLOW = {
 }
 RESPONSE_HEADER_ALLOW = {
     "content-type", "content-language", "cache-control", "etag", "last-modified",
-    "retry-after", "deprecation", "sunset", "link",
+    "retry-after", "deprecation", "sunset", "link", "tickets-sandbox",
 }
 RESPONSE_HEADER_PREFIXES = ("x-ratelimit", "ratelimit", "rate-limit", "x-rate-limit")
 MAX_DEFER_ATTEMPTS = 5

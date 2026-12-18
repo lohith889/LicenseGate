@@ -447,6 +447,10 @@ Measured against the PLAN.md Phase 6 acceptance list:
 
 TableTonight was API-only. Added a single static page (`apps/tabletonight/static/index.html`, served at `/`): plan form, weather, restaurants with walking minutes, events, a reservation form and an attribution footer. All vendor text is written with `textContent`. `tests/browser/test_tabletonight_browser.py` (real Chrome): (1) the page renders a stubbed plan and shows a vendor name containing markup as text, with no script run; (2) the reservation form blocks a bad email without calling `/api/reserve`; (3) a live test loads a real plan from the running stack and checks location and restaurants are `ok`, a restaurant is listed and attribution is shown. The live test is marked `network` and skipped when TableTonight is not running; it never submits the reservation form, so no email is sent. All 3 passed. The page was not checked for accessibility, mobile layout or the full reserve-and-email path in the browser.
 
+### Runbook and backup script (2026-12-18)
+
+Added `docs/runbook.md` (start/stop, backup and restore, chain verification, certificates, keys and policies, symptom table, what is not built) and `scripts/backup_db.py` (SQLite online backup into the gitignored `backups/`, then `integrity_check`; tests in `tests/unit/test_backup.py`, 2 passed). One real backup of `licensegate.db` was taken and passed the integrity check. The documented chain check ran on the live database: audit chain 94 rows ok, usage chain 130 rows ok. Not done: a restore drill, scheduled or off-machine backups, a metrics endpoint, alert delivery (email or Slack), master-key rotation. Phase 6 item 5 is therefore only partly met (backup script and runbook yes; metrics and alerts no).
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

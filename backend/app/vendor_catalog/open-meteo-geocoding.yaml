@@ -1,0 +1,3 @@
+vendor: open-meteo-geocoding
+hosts: [geocoding-api.open-meteo.com]
+auth: none

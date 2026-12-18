@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.api.admin import require_admin
-from app.compiler import review
+from app.compiler import proposals, review
 from app.compiler.extractor import ExtractionError, GroqClient, LLMClient, extract_draft
 from app.compiler.fetch import FetchError, fetch_text
 from app.compiler.pdf import MAX_PDF_BYTES, PdfError, pdf_to_text
@@ -169,10 +169,7 @@ def review_panel(license_id: int, request: Request) -> dict[str, Any]:
 @router.get("/{license_id}/what-if")
 def what_if(license_id: int, request: Request, hours: int = 24) -> dict[str, Any]:
     """Replay recent recorded requests for this vendor through the draft policy."""
-    from datetime import UTC, datetime, timedelta
-
-    from app.db.models import UsageEvent, Vendor, VirtualKey
-    from app.proxy.replay import recorded_from, replay
+    from app.proxy.replay import recent
 
     hours = max(1, min(hours, 24 * 14))
     with _st(request).sessions() as s:
@@ -180,15 +177,19 @@ def what_if(license_id: int, request: Request, hours: int = 24) -> dict[str, Any
         policy, _issues = parse_policy(lic.policy)
         if policy is None:
             raise LGError(422, "LG_POLICY_INVALID", "the draft does not pass schema validation")
-        since = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
-        rows = s.execute(
-            select(UsageEvent, VirtualKey.priority)
-            .join(Vendor, UsageEvent.vendor_id == Vendor.id)
-            .outerjoin(VirtualKey, UsageEvent.virtual_key_id == VirtualKey.id)
-            .where(Vendor.slug == lic.vendor_slug, UsageEvent.ts >= since)
-            .order_by(UsageEvent.id).limit(20000)).all()
-        out = replay(recorded_from(rows), policy)
+        out = recent(s, policy, hours)
         return {**out, "vendor": lic.vendor_slug, "hours": hours, "license_id": license_id}
+
+
+@router.post("/proposals", status_code=201)
+def propose(body: proposals.Proposal | proposals.Packet, request: Request) -> dict[str, Any]:
+    # Only the requested edit crosses the trust boundary. Recompute all supplied counts.
+    change = proposals.Proposal(
+        vendor=body.vendor, base_version=body.base_version, daily=body.daily)
+    with _st(request).sessions() as s:
+        result = proposals.preview(s, change)
+        lic = proposals.submit(s, change, _actor(request))
+        return {**_brief(lic), "replay": result}
 
 
 class EditIn(BaseModel):

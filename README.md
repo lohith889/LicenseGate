@@ -92,6 +92,138 @@ through the gate from the geocoded location to up to ten restaurants.
 or unreachable destination gives a null entry. No usable destinations
 gives `not_requested`. A missing route key gives `not_configured`.
 
+## PR quota estimates
+
+Compare two trusted local checkout paths from an installed LicenseGate environment.
+The script reads candidate files as data. Run the script from the trusted base.
+
+```powershell
+.venv\Scripts\python -I scripts/quota_impact.py ..\base ..\candidate --runs-per-day 100
+```
+
+The LicenseGate PR job compares Python `gate.call` sites in `apps/tabletonight`
+by file, vendor, HTTP method and path. It counts duplicate sites and ignores
+line shifts. A replacement within one vendor counts as an addition and a
+removal. The default scenario assumes each site sends one request per
+execution, 100 times per day, for 30 days. One extra Geoapify site would
+use 100/3,000 or 3.33% of the modeled daily allowance.
+
+`scripts/request_quotas.json` records the approved request limits and policy
+versions checked on 2026-12-18. Refresh it in a reviewed base-branch change
+when policies change. CI never reads the local policy database. Unknown
+limits stay unknown. A missing vendor literal is grouped under unknown.
+Syntax or read failures on detected Python files withhold the estimate.
+The estimate excludes other callers, indirect wrappers, actual traffic,
+retries, cache hits, credit weights, shared quotas and dollar pricing.
+
+Once the estimator is on the base branch, every PR gets a job summary.
+Same-repository PRs can also get one updated comment for a change or
+incomplete scan. The comment job has PR write permission and checks out
+no code. Fork and Dependabot runs use the summary only.
+
+## Deprecation review
+
+New runtime `UPSTREAM_DEPRECATION` and `UPSTREAM_SUNSET` findings include
+the initial usage event ID when the vendor matches. Existing open findings
+remain deduplicated by vendor and rule. For a legacy finding, verify the
+candidate request independently. A timestamp match alone cannot establish
+which response carried the header.
+
+From the repository root, use the finding and usage IDs from your database.
+The example uses the local Frankfurter record. Use a fresh output directory
+for each scan.
+
+```powershell
+.venv\Scripts\python scripts/lifecycle_handoff.py --finding 1 --usage 19 --out .driftpilot/review-1
+driftpilot scan --config .driftpilot/review-1/driftpilot.yaml
+```
+
+The exporter reads SQLite in read-only mode and parses
+`apps/tabletonight/app.py` without importing it. It matches literal
+`gate.call` vendor, path and method arguments. The generated index maps
+those calls to HTTP request syntax at their original line numbers.
+Dynamic calls and other services need separate review. Only use the index
+for offline scans. Never execute it or apply fixes to it. Review the actual
+consumer, check the vendor documentation, test the change and rescan.
+DriftPilot 0.1.0 has no lifecycle change type. The scan does not open a PR.
+
+## Second geocoder onboarding
+
+Open-Meteo Geocoding is a separate onboarding exercise. TableTonight still
+uses Geoapify for discovery. The [free geocoding API](https://open-meteo.com/en/docs/geocoding-api)
+requires no vendor key. The application still needs a LicenseGate virtual key.
+
+For a new installation, compile the terms once from the project root.
+Check the Policies queue first to avoid creating duplicate drafts.
+
+```powershell
+.venv\Scripts\python scripts/compile_doc.py --slug open-meteo-geocoding --criticality optional --base-url https://geocoding-api.open-meteo.com --url https://open-meteo.com/en/terms
+```
+
+In Policies, compare the pinned catalog digest with the SHA-256 of
+`backend/app/vendor_catalog/open-meteo-geocoding.yaml`. Check the intended
+use against the [non-commercial terms](https://open-meteo.com/en/terms)
+and [free pricing tier](https://open-meteo.com/en/pricing). The terms specify
+fewer than 600 calls per minute, 5,000 per hour and 10,000 per day.
+Pricing also lists 300,000 per month. These figures do not establish
+how the provider enforces each window. Review the compiler's hard-cap
+assumption and the operator's limit action separately. Account for weather
+traffic when budgeting. Separate policies do not coordinate these meters.
+Credit Open-Meteo and GeoNames when displaying location data.
+
+After human approval, activate in observe mode and register the following
+body through the authenticated `POST /api/vendors` endpoint.
+
+```json
+{"slug":"open-meteo-geocoding","base_url":"https://geocoding-api.open-meteo.com","auth_style":"none"}
+```
+
+Issue a new service virtual key for an approved environment. For a permitted
+dev environment use `lg init --team discovery --service search-service` in
+a separate working directory to preserve the existing sandbox key. Verify one
+`GET /proxy/open-meteo-geocoding/v1/search?name=London&count=1` through the
+HTTPS gate and check the usage event. Keys are service credentials and
+are not restricted to this vendor.
+
+## Policy proposals
+
+Use a trusted local installation to preview a daily internal request allowance.
+The example targets Geoapify v4 and uses a deliberately small test allowance.
+Choose the current active version and a positive integer below its daily quota.
+Run from the trusted project directory with a local SQLite database.
+
+```powershell
+lg policy diff docs/examples/geoapify-proposal.json --db licensegate.db
+```
+
+The command opens SQLite read-only and replays up to 20,000 recorded requests
+from the previous 24 hours. It reports truncation and compares simulated
+refusals with actual outcomes. It does not simulate cache hits, failover,
+model downgrade or upstream 429 history. It makes no vendor requests.
+
+To prepare a PR, review the counts for disclosure first. The packet includes
+the vendor, version, proposed allowance and aggregate traffic counts. Only
+share it in a repository authorized to receive those counts.
+
+```powershell
+New-Item -ItemType Directory -Force policies | Out-Null
+$packet = lg policy diff docs/examples/geoapify-proposal.json --db licensegate.db --pr
+if ($LASTEXITCODE -eq 0) { $packet | Set-Content policies/geoapify.json -Encoding ascii }
+```
+
+The Policy review workflow displays changed `policies/<vendor>.json` packets
+in the Actions job summary. It needs the summary script and package on the
+base branch. It rejects empty replay samples. Counts are author-supplied.
+The hosted runner has no access to the local database.
+
+A reviewer submits the packet or the original three-field proposal to
+`POST /api/licenses/proposals` through the authenticated local HTTPS API.
+The API recomputes the replay and creates an in-review version. In Policies,
+check the diff, confirm the allowance, resolve warnings and approve. Activate
+in observe mode, inspect traffic, then switch to enforce explicitly. A changed
+or replaced parent policy prevents activation. Merging or deleting a file
+does not change live policy.
+
 ## Scanner
 
 After installing the editable package, run from the project root in PowerShell.
@@ -146,7 +278,16 @@ first PR check can succeed. It compares full host-mode scans of the base and
 proposed merge, emits annotations for new findings, uploads SARIF and fails
 on new high-severity results. No vault secrets are required. Host mode cannot
 enforce vendor-specific cache or AI constraints without approved policies.
-Branch protection and hosted verification are separate repository settings.
+Cache TTL and AI forwarding findings without policy evidence appear as
+unresolved notices. A proven TLS violation or direct vendor bypass fails
+the check when new. The host list covers TableTonight's nine vendor mappings
+and the second geocoder. Annotations use repository-relative paths.
+
+Run `python -m pytest -q tests/unit/test_scene3.py` to exercise the baseline,
+new bypass, flow checks and corrected call locally. To enforce the result
+on GitHub, require the `scan` job from LicenseGate PR in the target branch's
+rules and verify it on a hosted PR. The updated annotation helper takes
+effect once it is on the trusted base branch.
 
 ### Local scanner API
 
@@ -181,9 +322,22 @@ JSON reports include optional patch suggestions. Use `--format handoff` for
 a review packet containing only suggested edits, their fingerprints and file
 identifiers. This is a LicenseGate format with no live DriftPilot integration.
 Confirm each original SHA-256, review byte offsets, apply a single suggestion
-and rescan before further edits. The scanner does not change files or open PRs.
+and rescan before further edits. Scans are read-only unless you pass `--apply`.
+The scanner does not open PRs.
 
-The initial Python proxy suggestion requires an existing os import and a
+For sandbox development, run this from the project root as an IDE task or
+configure the `licensegate-sandbox` hook with the same service and host arguments.
+
+```powershell
+lg scan . --service search --host geoapify=api.geoapify.com --format text --sandbox-gate https://localhost:8443 --fail-on-new-high
+```
+
+Review the file, line and proposed edits. Repeat the command with `--apply REVIEW_ID`
+using the printed ID to apply one local Python fix and rescan. Changed files
+require a fresh review. The sandbox fix uses the virtual key from `lg dev`,
+disables redirects and uses `LG_CA_BUNDLE` or the Requests trust store.
+
+The default Python proxy suggestion outside sandbox mode requires an existing os import and a
 simple requests.get call without authentication or query parameters. It assumes
 the gate CA is trusted by requests and that LG_VIRTUAL_KEY, LG_CLIENT_CERT
 and LG_CLIENT_KEY are provisioned. Verify the vendor base path before use.

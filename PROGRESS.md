@@ -12,7 +12,7 @@
 | 4. Scanner, reconciliation, forecasting | In progress | M4 local acceptance checks passed. M2 summary and M4 PR workflow need hosted verification |
 | 5. Console | **Done (with noted gaps)** | 650 offline tests passed (includes a real-Chrome journey over TLS); ruff and mypy clean; measured feed delay 1.4 s; see Phase 5 record |
 | 6. Reference application (TableTonight NYC) | **Done (with noted gaps)** | 701 offline tests passed; live plan, currency, Resend delivery, revoked-key rejection, mTLS, latency measured (gate p50 314 ms vs direct 286 ms, 20 requests). Gaps listed under "Phase 6 open items" below. |
-| 7. Developer-time experience | In progress | Scene 1 (day one) built and run live: `lg login`, `lg init`, `lg dev`; sandbox keys. 708 offline tests passed. See Phase 7 record. |
+| 7. Developer-time experience | In progress | Scenes 1 and 5 verified live. Scenes 2 to 4 demonstrated locally. Scene 6 migration and Scene 7 quota estimates verified locally. Hosted checks and fix PR pending. |
 
 ## Pending verification
 
@@ -330,7 +330,9 @@ History now rejects incomplete hunks and extra body lines. In test_history_corpu
 
 ## Next step (current)
 
-**Phase 7, scene 2:** pre-commit or IDE scanner flags a direct vendor call with file and line, and offers a patch that routes it through the gate with a virtual key. Start from `backend/app/scanner/` (the scanner already reports file, line and vendor) and `backend/app/devcli.py` (the developer CLI). Do not add a new vendor.
+Scene 1 confirmed at 4149771. Scene 2 demonstrated locally using the installed CLI.
+
+**Phase 7, scenes 3 and 4** - After publication, verify SARIF annotations, artifact upload and the required scan check on a hosted failing and fixed PR. Verify the Policy review job summary on a policy PR once the trusted base includes the helper. Live rollout needs a reviewed proposal and human approval. Scene 5 verified live. Scene 6 local migration verified. The fix PR is pending. Scene 7 estimates verified locally. After publication verify the quota comment and update on a same-repository PR.
 
 **Open items, deferred by the user (see "Phase 6 open items" below):** live Resend deferral; alert delivery; reconciliation with the Geoapify dashboard figure; Tickets.dev and Groq limit confirmations.
 
@@ -491,7 +493,29 @@ Possible manual reconciliation: proxy-metered Geoapify requests in `licensegate.
 - **Verified:** tests `test_sandbox.py` (4) and `test_devcli.py` (3); offline suite 708 passed, 21 deselected; ruff and mypy clean. Live: against the running mTLS gate, `lg login`, `lg init` and `lg dev` (in a scratch folder with a scratch home) issued a key and a real Frankfurter request through the gate returned 200.
 - **Not covered:** the allowed-environments guard. Active policies list only `prod`, so in enforce mode a `dev` key would be refused by the environment guard; sandbox use works in observe mode. Whether vendors permit non-production use is a per-vendor question for review. The live gate now runs with a throwaway `LG_DEV_TOKEN` generated for this check; set your own in `.env` to keep the feature on.
 
-Scenes 2 to 7 not started: pre-commit/IDE scanner patch suggestion, PR gate, policy-as-code PR, new vendor in a day, deprecation hand-off, cost awareness.
+Scene 2 - Ran the licensegate-sandbox hook command with the installed CLI against a temporary Python file. Direct Geoapify bypass at lookup.py:2:1 returned 1. Applying the reviewed ID returned 0 and an independent rescan reported 0 findings. No scanned code ran. The test covers stale IDs and CRLF preservation. The five labeled flow rules measured 100% precision and recall on each of the Python, JavaScript and TypeScript corpora. Offline suite passed 709 tests with 21 deselected and 5 warnings. Ruff and mypy passed. Actual Git hook installation and IDE execution remain unverified.
+
+Scene 3 - Updated the PR host list to match TableTonight and removed the checkout directory from annotation paths. Ran the workflow comparison step with Git Bash and the installed CLI on temporary copies of tracked files. A direct Geoapify call at lookup.py line 2 produced an error annotation and exit 1 in 14.77 s. Routing through the sandbox produced exit 0 in 14.44 s. The regression test also covers unchanged findings, cache TTL, AI forwarding and TLS. Host-only scans lack approved vendor terms, so cache and AI findings remain advisory. The helper runs from the trusted base revision. Hosted annotations, artifact upload and branch protection remain unverified.
+
+Scene 3 verification passed with 710 offline tests, 21 deselected and 5 warnings. Ruff, mypy and git diff --check passed. The strengthened SARIF severity assertions also passed separately.
+
+Scene 4 - Added a daily allowance proposal, read-only SQLite preview, PR summary and authenticated review intake. A local 24-hour replay on Geoapify v4 with a test daily allowance of 2 covered 33 recorded requests, 0 actual refusals and 31 simulated refusals, without truncation. Rendered the aggregate PR summary locally. No live draft, policy change or external publication. The runner shows author-supplied counts. Local submission recomputes the replay. Offline tests covered altered counts, reviewer confirmation, approval, observe-first activation, enforcement and stale-parent rejection. Hosted summary and real approved rollout remain pending.
+
+Scene 4 verification passed with 712 offline tests, 21 deselected and 5 warnings. Ruff and mypy passed. Parsed the workflow YAML and ran the summary helper on a temporary packet generated by the installed CLI.
+
+Scene 5 - The user selected Open-Meteo Geocoding. Added the separate catalog and PR host mapping. Compiled [terms](https://open-meteo.com/en/terms) with the configured model and submitted draft #15 v1 for review. The digest matched the local catalog. No validator errors. Eight fields require confirmation, including the hard-cap assumption. The [pricing page](https://open-meteo.com/en/pricing) lists 300,000 calls per month. Independent quota pools for weather and geocoding are unverified. The [API reference](https://open-meteo.com/en/docs/geocoding-api) identifies GeoNames and the free endpoint. See README for the review checklist. Offline rehearsal used scripted terms, a test-only vendor and a temporary database. Verified digest confirmation, activation, service key issuance, proxy response and rejection of a modified catalog. Human-approved #15 was verified active in observe mode. Registered the credential-free geocoding host via the gate (201). Issued a five-minute search-service key for discovery in prod, the only allowed environment. One mTLS GET /v1/search returned HTTP 200 and matched London. Usage event 132 recorded forwarded. Revocation returned 200 and the key was verified inactive. Existing TableTonight credentials and discovery routing were unchanged. Total onboarding elapsed time was not measured.
+
+Scene 5 verification passed with 713 offline tests, 21 deselected and 5 warnings. Ruff and mypy passed. Five labeled flow rules measured 100% precision and recall on each of the Python, JavaScript and TypeScript corpora.
+
+Scene 6 - Runtime finding #1 reported a Frankfurter deprecation. Usage #19 was a nearby planner-service GET /v1/latest. This is a candidate correlation because the original record had no event ID. New direct lifecycle findings include the usage ID. Restored the separate DriftPilot checkout at dbdab46. Its native scanner did not identify the gate wrapper. With the generated syntax-only index, DriftPilot reported one old endpoint call before the change and none after it. Dynamic calls remain outside coverage.
+
+Migrated TableTonight currency lookup to [Frankfurter v2](https://frankfurter.dev/) with the ECB provider, preserving the response shape. Live mTLS event #133 returned 200, #134 timed out with 504 and #135 returned 200 on retry. The updated in-process handler returned USD to EUR 0.93423 for 2026-12-18. Existing long-running processes were not restarted. The migration was written locally. DriftPilot 0.1.0 has no deprecation event type and did not generate the fix. Local review patch at `.driftpilot/frankfurter-v2.patch`. No hosted PR or commit. Finding remains open.
+
+Scene 6 verification passed with 717 offline tests, 21 deselected and 5 warnings. Ruff, mypy and git diff --check passed. Applying the migration patch to temporary copies from HEAD reproduced both changed files. Five flow rules measured 100% precision and recall on each labeled Python, JavaScript and TypeScript corpus. Those metrics do not cover wrapper matching.
+
+Scene 7 - Compared nine current TableTonight Python gate.call sites with HEAD. The Frankfurter replacement added one and removed one, so net modeled requests were unchanged. The estimator assumes 100 daily executions per site and 30 days per month. Checked all ten request quota snapshots against active approved policies. A seeded Geoapify addition produced +100 requests/day and +3.33% daily quota. Ran the workflow shell locally and exercised comment creation, update, clearing and stale-head handling with simulated GitHub API responses. No hosted comment was posted. Base branch publication and hosted verification remain pending.
+
+Five in-process host-mode scans of apps/tabletonight took 0.1437, 0.1181, 0.1230, 0.1560 and 0.1412 seconds under the one-second local target. Three findings each. The five labeled scanner flow rules measured 100% precision and recall for Python, JavaScript and TypeScript. These metrics do not measure traffic estimates. Offline suite passed 721 tests with 21 deselected and 5 warnings. Focused Scene 3 and 7 tests passed after the reporting refinements. Ruff and mypy passed.
 
 ## Phase 4 verification follow-up
 
@@ -523,3 +547,7 @@ Scanner, reconciliation and forecasting (PLAN.md Phase 4): start with M1 (langua
 - Ticketmaster: `Rate-Limit-*` response headers and the 24 h removal duty have no schema field. Caching, AI forwarding and PII are not in the API docs, so they stay flagged.
 - Geoapify: the meter is credits but the schema only has `requests` (1 request = 1 credit for simple calls; isochrone and tile costs are on a page not supplied). Terms allow suspension or overage charges while the pricing page says limits are soft: reviewer must decide `on_limit`. Terms ban splitting requests across several accounts. Terms say production use is limited while pricing says it is allowed: flagged.
 - Not yet checked: OpenWeather, HeiGIT (OpenRouteService), Open-Meteo PDFs.
+
+Console access for Scene 5 - Edge rejected the local CA, then timed out on port 8443 after the CA was trusted in the Windows user store. Started scripts/console_bridge.py on loopback 9443 with TLS on both legs and no upstream client identity. Edge loaded https://localhost:9443/console/ and its CSS and JS with HTTP 200 and rendered two inputs. Sign-in and policy approval were not performed. The gate still runs on 8443. Restart the bridge with .venv\Scripts\python scripts/console_bridge.py if needed. Ruff and mypy passed for the bridge.
+
+Publication - User authorized committing and pushing the Phase 7 work. Last offline verification passed 721 tests. Hosted checks remain pending. Excluded unrelated .claude settings and all ignored local secrets and state.

@@ -96,13 +96,14 @@ def create_draft(session: Session, *, slug: str, draft: Draft, excerpt: str,
     return lic
 
 
-def submit(session: Session, license_id: int, actor: str) -> License:
+def submit(session: Session, license_id: int, actor: str, *,
+           reason: str | None = None) -> License:
     lic = get_license(session, license_id)
     if lic.status not in ("draft", "changes_requested"):
         raise LGError(409, "LG_STATE_INVALID", f"cannot submit a license in state '{lic.status}'")
     lic.status = "in_review"
     _touch(session, lic)
-    _record(session, lic, actor, "submitted")
+    _record(session, lic, actor, "submitted", reason=reason)
     return lic
 
 
@@ -243,6 +244,16 @@ def activate(session: Session, license_id: int, actor: str, mode: str) -> Licens
     if lic.status != "approved":
         raise LGError(409, "LG_STATE_INVALID",
                       f"only an approved version can be activated (state is '{lic.status}')")
+    proposal = session.scalar(select(PolicyReview.reason).where(
+        PolicyReview.license_id == lic.id, PolicyReview.decision == "submitted",
+        PolicyReview.reason.like("proposal:%")))
+    if proposal:
+        parent = session.get(License, lic.parent_id)
+        if (not parent or parent.status != "active" or parent.vendor_slug != lic.vendor_slug
+                or proposal != f"proposal:{policy_hash(parent.policy)}"):
+            raise LGError(409, "LG_BASE_CHANGED", "review against the current active version")
+        if mode != "observe":
+            raise LGError(409, "LG_OBSERVE_FIRST", "activate the proposal in observe mode first")
     if lic.version_hash != policy_hash(lic.policy):
         raise LGError(409, "LG_TAMPERED", "the approved policy changed after approval")
     issues = validate_license(session, lic)  # failover targets may have changed since approval

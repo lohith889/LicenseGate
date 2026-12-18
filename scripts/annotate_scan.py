@@ -20,7 +20,7 @@ def annotations(path: Path) -> list[str]:
         line = int(location["region"]["startLine"])
         level = {"error": "error", "warning": "warning", "note": "notice"}[item["level"]]
         rule = escape(item["ruleId"])
-        lines.append(f"::{level} file=candidate/{file},line={line}::LicenseGate {rule}")
+        lines.append(f"::{level} file={file},line={line}::LicenseGate {rule}")
     return lines
 
 

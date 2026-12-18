@@ -20,6 +20,13 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<!\w)\+?\d[\d\s().-]{7,}\d(?!\w)")
 
 
+class ExchangeRate(BaseModel):
+    date: CalendarDate
+    base: str
+    quote: str
+    rate: float = Field(gt=0, allow_inf_nan=False, strict=True)
+
+
 class HolidayDate(BaseModel):
     iso: str
 
@@ -202,8 +209,21 @@ def create_app(gate: GateClient, *, mail_from: str = "TableTonight <onboarding@r
         symbol = to.upper()
         if not re.fullmatch(r"[A-Z]{3}", symbol):
             return {"status": "error", "code": "BAD_CURRENCY"}
-        return section(gate.call("planner", "frankfurter", "v1/latest",
-                                 params={"base": "USD", "symbols": symbol}))
+        result = gate.call("planner", "frankfurter", "v2/rates",
+                           params={"base": "USD", "quotes": symbol, "providers": "ecb"})
+        if not result.ok:
+            return section(result)
+        try:
+            if not isinstance(result.data, list) or len(result.data) != 1:
+                raise ValueError
+            row = ExchangeRate.model_validate(result.data[0])
+            if row.base != "USD" or row.quote != symbol:
+                raise ValueError
+        except ValueError:
+            return {"status": "error", "code": "INVALID_RATE"}
+        return section(result, lambda _: {"amount": 1.0, "base": row.base,
+                                          "date": row.date.isoformat(),
+                                          "rates": {symbol: row.rate}})
 
     @app.post("/api/reserve")
     def reserve(body: Reservation) -> dict[str, Any]:

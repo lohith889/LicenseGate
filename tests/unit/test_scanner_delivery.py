@@ -24,5 +24,5 @@ def test_annotations(tmp_path: Path) -> None:
     path.write_text(json.dumps(report.sarif()))
     assert report.failed()
     assert annotations(path) == [
-        "::error file=candidate/b%2C%0A%3A%3Ax%25.py,line=3::LicenseGate tls"]
+        "::error file=b%2C%0A%3A%3Ax%25.py,line=3::LicenseGate tls"]
     assert not build_report([original], baseline).failed()

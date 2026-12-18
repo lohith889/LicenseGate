@@ -29,7 +29,7 @@ SHAPES: dict[str, Any] = {
         else {"name": "Cafe", "lat": 40.71, "lon": -74.01, "address_line2": "1 Main St"})}]},
     "api.maps.freeroute.org": lambda r: {"durations": [[0, 125.5], [125.5, 0]]},
     "api.openweathermap.org": lambda r: {"main": {"temp": 20.0}},
-    "api.frankfurter.dev": lambda r: {"base": "USD", "rates": {"EUR": 0.9}},
+    "api.frankfurter.dev": lambda r: [{"date": "2026-07-01", "base": "USD", "quote": "EUR", "rate": 0.9}],
     "api.tickets.dev": lambda r: {"events": []},
     "api.resend.com": lambda r: {"id": "email-1"},
     "api.groq.com": lambda r: {"choices": [{"message": {"content": "Go to the park."}}]},
@@ -162,3 +162,16 @@ def test_scrub_and_https_only() -> None:
     assert scrub("mail a.b@c.io now") == "mail [email] now"
     with pytest.raises(ValueError):
         GateClient("http://gate", {})
+
+
+def test_currency_v2(stack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert stack.app.get("/api/currency?to=eur").json() == {
+        "status": "ok", "data": {"amount": 1, "date": "2026-07-01", "base": "USD",
+                                 "rates": {"EUR": 0.9}}}
+    req, = stack.seen
+    assert req.url.path == "/v2/rates"
+    assert dict(req.url.params) == {"base": "USD", "quotes": "EUR", "providers": "ecb"}
+    row = {"base": "USD", "date": "2026-07-01", "quote": "EUR", "rate": 0.9}
+    for payload in ([], {}, [row, row], [{**row, "quote": "GBP"}], [{**row, "rate": -1}]):
+        monkeypatch.setitem(SHAPES, "api.frankfurter.dev", lambda r, data=payload: data)
+        assert stack.app.get("/api/currency").json()["code"] == "INVALID_RATE"

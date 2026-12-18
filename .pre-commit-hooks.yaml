@@ -4,3 +4,9 @@
   language: python
   pass_filenames: false
   always_run: true
+- id: licensegate-sandbox
+  name: LicenseGate sandbox suggestions
+  entry: lg scan . --fail-on-new-high --format text --sandbox-gate https://localhost:8443
+  language: python
+  pass_filenames: false
+  always_run: true

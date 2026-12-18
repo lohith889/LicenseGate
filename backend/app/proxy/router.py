@@ -67,9 +67,13 @@ def _error(status: int, code: str, message: str, request_id: str) -> JSONRespons
 
 def _record(st: LGState, values: dict[str, Any], findings: list[dict[str, Any]]) -> None:
     with st.sessions() as s:
-        append_usage(s, values)
+        event = append_usage(s, values)
         for finding in findings:
             source = finding.get("source", "runtime")
+            if (finding["rule_id"] in {"UPSTREAM_DEPRECATION", "UPSTREAM_SUNSET"}
+                    and finding["vendor_id"] == event.vendor_id):
+                finding = {**finding, "evidence_redacted": (
+                    f"{finding['evidence_redacted']}. Usage event #{event.id}")}
             exists = s.scalars(select(ComplianceFinding).where(
                 ComplianceFinding.source == source,
                 ComplianceFinding.vendor_id == finding["vendor_id"],

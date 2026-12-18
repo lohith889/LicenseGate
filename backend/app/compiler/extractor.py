@@ -269,7 +269,7 @@ def needs_confirmation(path: str, meta: dict[str, Any]) -> bool:
 @dataclass
 class FieldMeta:
     path: str
-    source: str  # llm | human | default
+    source: str  # llm | human | default | proposal
     value: Any = None
     quote: str = ""
     confidence: float = 0.0

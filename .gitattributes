@@ -1,0 +1,2 @@
+# The compiler pins the SHA-256 of the catalog bytes.
+backend/app/vendor_catalog/*.yaml -text

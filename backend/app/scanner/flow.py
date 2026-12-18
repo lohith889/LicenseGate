@@ -134,7 +134,11 @@ def flows(file: str, tree: ast.Module, exports: dict[str, Scope], calls: list[Ca
             elif verify is not None:
                 if name(verify) in st.unsafe:
                     insecure = True
-                else:
+                elif not (qualified == "requests.get" and isinstance(verify, ast.BoolOp)
+                          and isinstance(verify.op, ast.Or)
+                          and isinstance(verify.values[-1], ast.Constant)
+                          and verify.values[-1].value is True):
+                    # Requests enables verification for a truthy CA path or True.
                     events.append(Sink(loc, "tls", set(), target, uncertain=True))
         if insecure or qualified == "ssl._create_unverified_context":
             events.append(Sink(loc, "tls", set(), target))

@@ -528,14 +528,21 @@ TableTonight uses the geocoded search location as the walking origin. The planne
 ### Phase 7: Developer-time experience
 **Scenes (all against the real system):**
 1. **Day one:** `lg login`, `lg init` issue a sandbox key (dev environment, small allowance, local TLS); no vendor key on the laptop; `lg dev` runs on real vendor data through the proxy.
-2. **While coding:** pre-commit and IDE scanner flags a direct Geoapify call with file and line; apply the suggested patch.
+2. **While coding:** the optional `licensegate-sandbox` hook or the same `lg scan --format text --sandbox-gate` command in an IDE flags a direct Geoapify call with file and line. Review the edits and repeat with `--apply REVIEW_ID` to apply one supported local Python fix and rescan.
 3. **Pull request:** CI posts SARIF annotations, checks cache TTL, AI forwarding and TLS, and blocks the merge on a new bypass; the fixed PR passes.
+   The host-only workflow uses TableTonight's nine vendor hosts and the separate geocoder. Missing policy evidence leaves cache and AI findings advisory. New high-severity results fail the job. Merge enforcement requires a required status check on the target branch.
 4. **Policy as code:** a PR editing a vendor policy triggers review, posts a what-if replay on real recent usage, activates in observe mode, then enforce.
+   The first supported change is a daily internal allowance below an approved request quota. `lg policy diff` replays 24 hours locally. With `--pr` it produces an aggregate packet for the PR job summary. Authenticated `POST /api/licenses/proposals` accepts the packet or its vendor, base_version and daily fields, recomputes usage and submits a child version for human review. Activation checks the parent digest and requires observe mode first. Hosted CI has no authority to approve or activate.
 5. **New vendor in a day:** catalog entry, compiler draft, review, virtual key.
+   The selected second geocoder is Open-Meteo Geocoding, slug `open-meteo-geocoding`. Its [search endpoint](https://open-meteo.com/en/docs/geocoding-api) uses a separate host and no vendor credential for free access. Preserve the existing weather policy and Geoapify discovery flow. Review [non-commercial terms](https://open-meteo.com/en/terms), [limits](https://open-meteo.com/en/pricing) and GeoNames attribution. Separate slugs do not establish independent quota entitlements.
 6. **Deprecation:** a real `Deprecation`/`Sunset` header raises a finding and hands off to DriftPilot for a fix PR.
+   New direct lifecycle findings reference the first usage event. The local hand-off exports a probe-disabled DriftPilot scan index of literal TableTonight gate calls. Older events matched by vendor and time are candidates for review. Automated lifecycle fixes and PR creation are still pending.
+   TableTonight requests [Frankfurter v2 rates](https://frankfurter.dev/) with USD base, a single quote and the ECB provider. Validate the returned pair, date and positive rate before adapting the row to the existing currency response.
 7. **Cost awareness (stretch):** PR comment estimates quota impact of new call sites.
+   Compare TableTonight Python `gate.call` sites against the base branch. Model 100 daily executions per site and a 30-day month against the base policy snapshot. Report changes in request counts and quota percentages. A read-only scan writes the summary. A separate job may update a same-repository PR comment. See README for assumptions and limits.
 
 **Acceptance:** each scene runs end to end within its scripted time budget; the PR gate fails on a seeded bypass and passes after the patch; a sandbox key cannot consume the production allowance; scanner runtime on the TableTonight repositories is under a stated limit.
+Use a local target of under 1 second per in-process host-mode scan of `apps/tabletonight` over five runs. Measure scanner time separately from Python startup and CI setup.
 
 ---
 

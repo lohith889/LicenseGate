@@ -10,10 +10,14 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from app.compiler.schema import LicensePolicy
+from app.db.models import UsageEvent, Vendor, VirtualKey
 from app.proxy.meters import MeterStore
 from app.proxy.policy_engine import RequestCtx, decide
 
@@ -71,3 +75,15 @@ def replay(events: Sequence[Recorded], policy: LicensePolicy) -> dict[str, Any]:
 def recorded_from(rows: Iterable[tuple[Any, str | None]]) -> list[Recorded]:
     return [Recorded(e.ts, e.env or "prod", priority or "standard", e.team or "", e.service or "",
                      e.method, e.endpoint, e.outcome) for e, priority in rows]
+
+
+def recent(s: Session, policy: LicensePolicy, hours: int) -> dict[str, Any]:
+    since = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+    rows = s.execute(
+        select(UsageEvent, VirtualKey.priority)
+        .join(Vendor, UsageEvent.vendor_id == Vendor.id)
+        .outerjoin(VirtualKey, UsageEvent.virtual_key_id == VirtualKey.id)
+        .where(Vendor.slug == policy.vendor, UsageEvent.ts >= since)
+        .order_by(UsageEvent.id).limit(20001)).all()
+    out = replay(recorded_from(rows[:20000]), policy)
+    return {**out, "truncated": len(rows) > 20000}

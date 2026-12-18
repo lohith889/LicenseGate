@@ -43,3 +43,7 @@ frontend/dist/
 vendor_docs/
 Policy PDF/
 licensegate_project_plan.md
+# Separate local DriftPilot checkout and offline scan reports
+/Self-Maintaining-API-Drift/
+/.driftpilot/
+/driftpilot-lifecycle.yaml

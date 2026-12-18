@@ -11,7 +11,7 @@
 | 3. Active enforcement and smart routing | **Done (with noted gaps)** | 257 passed (not network, not llm) + 9 network passed, 1 skipped (2026-12-18); ruff and mypy clean; real Open-Meteo enforcement test; see Phase 3 record |
 | 4. Scanner, reconciliation, forecasting | In progress | M4 local acceptance checks passed. M2 summary and M4 PR workflow need hosted verification |
 | 5. Console | **Done (with noted gaps)** | 650 offline tests passed (includes a real-Chrome journey over TLS); ruff and mypy clean; measured feed delay 1.4 s; see Phase 5 record |
-| 6. Reference application (TableTonight NYC) | In progress | Live plan, currency, Resend demo send (delivered to the user's inbox, 2026-12-18), OpenWeather #14 and FreeRoute/Tickets.dev active in observe mode. Open: live Resend deferral (needs enforce mode and a decision on pii_allowed or a non-personal recipient), Tickets.dev terms unverified, Groq account limits to confirm. |
+| 6. Reference application (TableTonight NYC) | **Done (with noted gaps)** | 701 offline tests passed; live plan, currency, Resend delivery, revoked-key rejection, mTLS, latency measured (gate p50 314 ms vs direct 286 ms, 20 requests). Gaps listed under "Phase 6 open items" below. |
 | 7. Developer-time experience | Not started | |
 
 ## Pending verification
@@ -462,6 +462,14 @@ Added `docs/runbook.md` (start/stop, backup and restore, chain verification, cer
 The reconciliation monitor (`backend/app/analytics/headers.py`) compares vendor-reported counters with proxy-metered counts, but only when the vendor sends numeric `x-ratelimit-` / `ratelimit-` limit, remaining and reset headers, the limit equals the policy's quota and the reset is an epoch time in the contractual window. One real Geoapify call (test key, called directly with header names inspected) and one Frankfurter call returned **no rate-limit headers at all**, so automatic reconciliation cannot run for either. Groq and Resend send such headers but, per their documentation, with a duration or seconds-to-reset instead of an epoch, which the monitor rejects; that was read from the docs, not tested here. So the acceptance item "per-service totals reconcile with vendor-reported usage" cannot be met automatically with these free vendors.
 
 Possible manual reconciliation: proxy-metered Geoapify requests in `licensegate.db` on 2026-12-18: 33 (30 returned 200). Compare with the usage shown on the Geoapify dashboard, bearing in mind that tests and one deliberate direct call made with the same key bypass this database and will make the dashboard higher. That difference is the "unexplained usage" the planted legacy script is meant to illustrate; it has not been compared against the dashboard because the dashboard figure is not available to me.
+
+### Phase 6 open items (deferred by the user on 2026-12-18; they do not block Phase 7)
+
+1. **Live Resend deferral:** needs enforce mode and either a non-personal recipient or a decision to set `pii_allowed: true` (needs a reviewed policy and a check of Resend's terms). Deferral is covered only by the offline test with the test double.
+2. **Alert delivery:** fired alerts are recorded as `POLICY_ALERT` findings but not sent. Needs a channel (email, Slack or webhook) and an address from the user.
+3. **Reconciliation:** automatic reconciliation cannot run with Geoapify or Frankfurter (no rate-limit headers). Manual comparison with the Geoapify dashboard (33 proxy-metered requests on 2026-12-18) still needs the dashboard figure from the user. The planted legacy script is found by the scanner but its usage is not reconciled.
+4. **Unverified vendor facts:** Tickets.dev free-catalog limits are unpublished; Groq plan limits (10/min, 100/day for `openai/gpt-oss-120b`) need confirming at console.groq.com/settings/limits; OpenWeather `hard_cap` is false pending the user's plan confirmation; cache TTL is 0 for all vendors.
+5. **Not built:** scheduled and off-machine backups and a restore drill, master-key rotation, a Playwright drive of the reserve-and-email path, SSE feed, SSO, hosted CI.
 
 ## Phase 4 verification follow-up
 

@@ -311,6 +311,16 @@ async def execute(st: LGState, ident: KeyIdentity, rec: VendorRecord, inb: Inbou
             counted = str(decision.params["to"]) if decision.action == "failover" else rec.slug
             st.meters.record_request(counted)
 
+    today = utcnow_iso()[:10]
+    for tag in shadow.alerts:
+        marker = (rec.slug, tag, today)
+        if marker not in st.alerted:
+            st.alerted.add(marker)
+            pct = shadow.metrics.get("quota_pct")
+            findings.append({"vendor_id": rec.id, "severity": "medium", "rule_id": "POLICY_ALERT",
+                             "evidence_redacted": f"{rec.slug}: {tag} fired"
+                                                  + (f" at {pct:.0f}% of quota" if pct else "")})
+
     suffix = f"observed:{shadow.label}" if not enforce and shadow.action != "allow" else None
 
     if decision.refuses:

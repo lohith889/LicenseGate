@@ -64,7 +64,9 @@ Verify the hash chains after any restore:
 ## Monitoring and alerts
 
 - Live feed and meters: console Overview and Traffic tabs. Findings: Findings tab.
-- Not built: a metrics endpoint, alert delivery by email or Slack, log shipping. The policy `alert` action records an alert but nothing is sent.
+- Metrics: `GET /metrics` (admin token) returns Prometheus text: `lg_requests_total` by vendor, service and outcome, `lg_policies_loaded`, `lg_vendor_quota_pct`, `lg_uptime_seconds`. Counts only, no keys.
+- Alerts: a policy `alert` rule that fires is recorded as a `POLICY_ALERT` finding (medium), once per vendor, rule and UTC day, and is visible in the Findings tab. Before this was added, alerts were produced by the policy engine but dropped by the proxy.
+- Not built: sending alerts by email, Slack or webhook (the `channels` in the rule are not used), log shipping, a Prometheus server or dashboard.
 
 ## Real vendor quotas
 

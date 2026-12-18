@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from app.api.admin import router as admin_router
 from app.api.audit import router as audit_router
 from app.api.licenses import router as licenses_router
+from app.api.metrics import router as metrics_router
 from app.compiler.policy_store import refresh
 from app.config import Settings
 from app.db.session import init_db, make_engine, make_sessionmaker
@@ -87,4 +88,5 @@ def create_app(settings: Settings | None = None,
     app.include_router(audit_router)
     app.include_router(licenses_router)
     app.include_router(proxy_router)
+    app.include_router(metrics_router)
     return app

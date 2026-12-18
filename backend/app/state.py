@@ -48,6 +48,8 @@ class LGState:
     monitor: HeaderMonitor = field(default_factory=HeaderMonitor)
     certificates: CertificateTracker = field(default_factory=CertificateTracker)
     cache: ResponseCache = field(default_factory=ResponseCache)
+    # (vendor, alert tag, UTC date) already raised, so one alert finding per day
+    alerted: set[tuple[str, str, str]] = field(default_factory=set)
     adapters: AdapterRegistry = field(default_factory=lambda: _default_adapters())
     # Returns the LLM client for contract extraction; replaced by a double in tests.
     llm_factory: Callable[[], Any] | None = None

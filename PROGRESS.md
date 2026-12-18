@@ -451,6 +451,12 @@ TableTonight was API-only. Added a single static page (`apps/tabletonight/static
 
 Added `docs/runbook.md` (start/stop, backup and restore, chain verification, certificates, keys and policies, symptom table, what is not built) and `scripts/backup_db.py` (SQLite online backup into the gitignored `backups/`, then `integrity_check`; tests in `tests/unit/test_backup.py`, 2 passed). One real backup of `licensegate.db` was taken and passed the integrity check. The documented chain check ran on the live database: audit chain 94 rows ok, usage chain 130 rows ok. Not done: a restore drill, scheduled or off-machine backups, a metrics endpoint, alert delivery (email or Slack), master-key rotation. Phase 6 item 5 is therefore only partly met (backup script and runbook yes; metrics and alerts no).
 
+### Metrics endpoint and policy alerts (2026-12-18)
+
+- `GET /metrics` (admin token; 401 without it) returns Prometheus text: `lg_requests_total` by vendor, service and outcome, `lg_policies_loaded`, `lg_vendor_quota_pct`, `lg_uptime_seconds`. Checked live against the restarted gate: 200 with the token, 7 quota gauges. Test: `tests/unit/test_metrics.py` (also checks no virtual-key material appears).
+- **Found and fixed a gap:** policy `alert` rules produced alerts in the policy engine, but the proxy never recorded them. A fired alert now becomes a `POLICY_ALERT` finding (medium), once per vendor, rule and UTC day (in-memory dedupe, so a gate restart can raise it again the same day). Test: `tests/unit/test_policy_alerts.py`. The earlier statement in this file that alerts "record" was not true until now.
+- Not built: delivery of alerts by email, Slack or webhook (the rule's `channels` are not used); a Prometheus server or dashboard. Offline suite: 701 passed, 21 deselected; ruff and mypy clean.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

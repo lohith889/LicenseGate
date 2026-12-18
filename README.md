@@ -17,6 +17,31 @@ python -m venv .venv
 ```
 Network tests (`-m network`) call real public hosts. Secrets live only in `.env` and `deploy/ca/`, both gitignored.
 
+### Console
+
+The console is served at `/console/` on the gate once `frontend/dist` exists (`cd frontend; npm install; npm run build`). It needs HTTPS and signs in with a role token from `.env` (`LG_ADMIN_TOKEN`, or `LG_VIEWER_TOKEN` / `LG_REVIEWER_TOKEN` if set). Five failed sign-ins from one address lock sign-in for five minutes. Roles are enforced by the API: viewer (traffic, overview, meters), reviewer (policy review, what-if replay, findings triage, API-BOM), admin (activation, limit behaviour, overrides, virtual keys, audit check). The browser test (`tests/browser`) needs Google Chrome and Playwright and skips when they are missing.
+
+### TableTonight (reference application)
+
+`apps/tabletonight/` calls every vendor through the gate with virtual keys only.
+
+```powershell
+.venv\Scripts\python scripts\seed_tabletonight.py --gate-url https://localhost:8443 --ca deploy\ca\root-ca.pem
+$env:TT_GATE_URL="https://localhost:8443"; $env:TT_CA_BUNDLE="deploy\ca\root-ca.pem"
+# load the TT_KEY_* lines from .env.tabletonight into the environment, then:
+.venv\Scripts\python -m apps.tabletonight.main
+```
+
+The seed script registers the vendors and writes the virtual keys once to the gitignored `.env.tabletonight`. Every vendor call is refused until its policy is approved and activated. Ticketmaster and OpenRouteService need keys before their sections return data.
+
+### mTLS for services
+
+`run_gate.py --client-ca deploy\ca\root-ca.pem` with `LG_MTLS_REQUIRED=true` requires a client certificate whose name matches the virtual key's service. Issue one with `make_local_ca.py --client <service>`.
+
+### Checks
+
+`scripts/check_no_doubles.py` fails if deploy configuration refers to a test double (AGENTS.md rule 5). CI runs it.
+
 ## Scanner
 
 After installing the editable package, run from the project root in PowerShell.

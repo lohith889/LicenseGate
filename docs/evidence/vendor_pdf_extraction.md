@@ -50,3 +50,6 @@ Pages are numbered continuously across merged files (pages 1-6 pricing, 7-13 ter
 ## Test state at the time
 
 190 unit tests passed; ruff and mypy clean. The real-model runs are not part of the unit suite.
+
+---
+Update (2026-12-18): this note covers Ticketmaster and Geoapify only. The completeness check for the other supplied documents (OpenWeather, Open-Meteo, HeiGIT) and the public pages used for Resend and Groq is in [vendor_pdf_completeness.md](vendor_pdf_completeness.md).

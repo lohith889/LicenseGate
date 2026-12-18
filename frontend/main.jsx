@@ -12,6 +12,7 @@ async function api(path, method = 'GET', body) {
     method, headers: {'X-LG-Console': '1', 'Content-Type': 'application/json'},
     body: body === undefined ? undefined : JSON.stringify(body)})
   if (res.status === 401) throw new AuthError()
+  if (res.status === 429) throw Error('Too many failed sign-in attempts. Wait 5 minutes, then try again.')
   if (!res.ok) {
     let detail = ''
     try { const j = await res.json(); detail = j.error?.message || j.detail || '' } catch {}
@@ -281,7 +282,7 @@ function Console() {
   async function login(token, name) {
     setBusy(true); setError('')
     try { await api('login', 'POST', {token, name}); await refresh() }
-    catch (e) { setError(e.message === 'Request failed (429).' ? 'Too many attempts. Wait 5 minutes.' : 'Check your console token.'); setBusy(false) }
+    catch (e) { setError(e instanceof AuthError ? 'That token was not accepted. Use LG_ADMIN_TOKEN from .env (or the viewer or reviewer token if you were given one).' : e.message); setBusy(false) }
   }
   const logout = () => api('logout', 'POST').catch(() => {}).finally(() => setSession(null))
   const role = session?.role, rank = RANK[role] ?? 0

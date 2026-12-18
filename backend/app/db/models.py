@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -84,6 +84,17 @@ class UsageEvent(Base):
     outcome: Mapped[str] = mapped_column(String(48))  # forwarded | LG_* error code
     prev_hash: Mapped[str] = mapped_column(String(64))
     entry_hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class ConsoleSession(Base):
+    """Console sign-in. Only a SHA-256 of the cookie value is stored, never the cookie."""
+
+    __tablename__ = "console_sessions"
+
+    sid_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(32), default="")
+    expires_at: Mapped[float] = mapped_column(Float)  # unix seconds
 
 
 class AuditEntry(Base):

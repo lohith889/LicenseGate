@@ -35,6 +35,10 @@ from app.state import LGState
 ACTOR = "admin-token"
 
 
+def _who(request: Request) -> str:
+    return str(getattr(request.state, "actor", None) or ACTOR)
+
+
 def _state(request: Request) -> LGState:
     st: LGState = request.app.state.lg
     return st
@@ -149,7 +153,7 @@ def issue_key(body: KeyIn, request: Request) -> dict[str, Any]:
                        is_active=True, created_at=utcnow_iso())
         s.add(k)
         s.commit()
-        append_audit(s, actor=ACTOR, action="key.issue", target=k.prefix,
+        append_audit(s, actor=_who(request), action="key.issue", target=k.prefix,
                      details={"key_id": k.id, "team": k.team, "env": k.env,
                               "priority": k.priority})
         return {**_key_out(k), "key": raw, "note": "store this key now; it is not shown again"}
@@ -164,7 +168,7 @@ def revoke_key(key_id: int, request: Request) -> dict[str, Any]:
             raise LGError(404, "LG_KEY_UNKNOWN", "no such key")
         k.is_active = False
         s.commit()
-        append_audit(s, actor=ACTOR, action="key.revoke", target=k.prefix,
+        append_audit(s, actor=_who(request), action="key.revoke", target=k.prefix,
                      details={"key_id": k.id})
         return _key_out(k)
 

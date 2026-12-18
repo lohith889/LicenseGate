@@ -16,3 +16,14 @@ td,th,section p{padding:18px}
 th{font-size:14px;background:#e4eeee}
 td{border-top:1px solid #dde6e7;font-variant-numeric:tabular-nums}
 [role=alert]{color:#982727}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+nav button{background:#dbe7e8;color:#162d38}
+nav button.on{background:#066960;color:white}
+select,input{margin-right:8px}
+section h2,.review{padding:0 18px}
+.review{padding-bottom:18px}
+.quote{white-space:normal;max-width:420px;font-size:14px}
+select{font:inherit;padding:10px;border-radius:7px;border:1px solid #aac0c4}
+code{word-break:break-all}
+.review input{display:inline-block;width:auto;margin:4px 8px 4px 0}
+section>p input{display:inline-block;width:auto;margin:4px 8px 4px 0}

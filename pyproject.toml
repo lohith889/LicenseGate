@@ -25,7 +25,7 @@ dependencies = [
 lg = "app.scanner.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5", "mypy>=1.10"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5", "mypy>=1.10", "playwright>=1.45"]
 postgres = ["psycopg[binary]>=3.1"]
 
 [tool.pytest.ini_options]

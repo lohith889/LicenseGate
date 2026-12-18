@@ -152,7 +152,8 @@ def triage(finding_id: int, body: Triage, request: Request) -> FindingView:
         row.finding.status = body.status
         until = body.suppressed_until
         row.suppressed_until = until.astimezone(UTC).isoformat() if until else None
-        append_audit(session, actor=ACTOR, action="scanner.triage", target=str(finding_id),
+        append_audit(session, actor=str(getattr(request.state, "actor", None) or ACTOR),
+                     action="scanner.triage", target=str(finding_id),
                      details={"before": before, "status": body.status, "reason": body.reason,
                               "until": row.suppressed_until})
         return view(row)

@@ -10,7 +10,7 @@
 | 2. License-as-Code compiler and review | **Done (with noted gaps)** | 183 passed + 5 real-LLM tests passed (2026-12-18); ruff and mypy clean |
 | 3. Active enforcement and smart routing | **Done (with noted gaps)** | 257 passed (not network, not llm) + 9 network passed, 1 skipped (2026-12-18); ruff and mypy clean; real Open-Meteo enforcement test; see Phase 3 record |
 | 4. Scanner, reconciliation, forecasting | In progress | M4 local acceptance checks passed. M2 summary and M4 PR workflow need hosted verification |
-| 5. Console | In progress (first slice only) | Sign-in/out, viewer/reviewer/admin roles, forecast overview, admin-only audit check; `npm run build` succeeds; see Phase 5 record |
+| 5. Console | **Done (with noted gaps)** | 650 offline tests passed (includes a real-Chrome journey over TLS); ruff and mypy clean; measured feed delay 1.4 s; see Phase 5 record |
 | 6. Reference application (TableTonight NYC) | Not started | |
 | 7. Developer-time experience | Not started | |
 
@@ -263,13 +263,29 @@ History now rejects incomplete hunks and extra body lines. In test_history_corpu
 - Offline pytest 645 passed (16 deselected), ruff and mypy clean, frontend builds. Still not opened in a browser.
 - Deviation: the feed is polling (2 s), not SSE/WebSocket; latency to appear is up to about 2 s plus request time, not measured. The feed has no cost, cache hit/miss or rule columns (usage events do not store them; the decision is in `outcome`). Issue/rotate keys is not in the console yet.
 
-### Not built / gaps (PLAN.md Phase 5 acceptance is NOT met)
-1. Feed acceptance is covered by a test (see slice 2) but only for polling and the columns listed there.
-2. No Policy Review panel, Limit Behavior panel, key issue/rotate/revoke, scanner findings/triage, certificate status, reconciliation or API-BOM views in the UI. The APIs for most of these exist (admin token) but are not exposed through console sessions.
-3. Role checks exist for only one route; reviewer-versus-viewer permissions are not tested. Sessions are in process memory (lost on restart, single worker).
-4. Console roles are separate from the `X-LG-Actor` string used by the review workflow; four-eyes still compares strings.
-5. No test of expiry after 30 minutes and no test that responses never contain raw keys.
-6. Login has no rate limit or lockout.
+### Slice 3: review, operator controls, keys, findings, sessions (2026-12-18)
+- `backend/app/api/console_ops.py`: console routes that call the same functions as the admin API, with the console role check in front. Viewer: feed, overview, meters, findings list, active policies, deferred queue. Reviewer: policy queue and review panel (validator issues, citations and confidence, diff against active, history), edit, confirm, submit, approve, reject, request changes, findings triage, API-BOM (includes certificate status). Admin: activate, observe/enforce switch, limit behavior, time-boxed override, issue, rotate and revoke keys, audit-chain check.
+- Actor identity: the sign-in form takes an optional name; audit entries now carry `role:name` (for example `reviewer:alice`) for review, limit-behavior, key and triage changes. Four-eyes therefore compares `role:name` strings. The name is self-declared (one shared token per role), so it is a process control, not authentication of a person.
+- Sessions: login is locked for 5 minutes after 5 failures from one address (429); 30-minute expiry is tested with a fake clock (valid at 1,799 s, refused at 1,801 s).
+- Tests (`tests/unit/test_console.py`, 5 tests): reviewer approves but gets 403 on activate and limit behavior; admin activates, the policy blocks at its quota (403 `LICENSE_QUOTA_EXCEEDED`), the admin switches to `allow_overage` and the next request passes; meters match; audit actors recorded; viewer and reviewer 403 on admin routes; key issue and rotate (old key then fails with `LG_KEY_REVOKED`); no raw key in listings; expiry and lockout.
+- A newly issued or rotated virtual key is returned once in the response and shown once in the UI. This is a deliberate exception to "no raw key anywhere in the console"; vendor keys are never returned.
+- Offline pytest 648 passed (16 deselected), ruff clean, mypy clean (60 files), `npm run build` succeeds. **The UI has not been opened in a browser**: the console requires HTTPS and I did not run the TLS gate plus a browser session here, so layout and click paths are unchecked.
+
+### Slice 4: gap closure (2026-12-18)
+- **Real browser test:** `tests/browser/test_console_browser.py` starts the gate over TLS (throwaway local CA, database and secrets) and drives Google Chrome through Playwright. Viewer sees Traffic but no Keys tab; the feed shows 12 seeded requests; reviewer runs the replay (would refuse 8 of 13), submits and approves, and has no activate button; admin activates in enforce mode, applies a limit-behavior change, issues and rotates a key (shown once), and verifies the audit chains; no page errors. Skipped when Playwright, Chrome or `frontend/dist` is missing (CI has no Chrome, so it skips there). Only the browser accepts the throwaway certificate.
+- **What-if replay:** `GET /api/licenses/{id}/what-if` and the console route replay recorded requests (default 24 h, up to 20,000) through a draft with the pure engine and a private meter store. Not simulated: cache hits, failover, model downgrade, upstream 429 history (listed in the response and the UI). Tested: 12 recorded requests against a draft quota of 5 gives 5 allowed, 7 refused, the live meter untouched.
+- **Limit Behavior impact:** `GET /api/console/impact/{vendor}` returns served versus refused counts over a window and this month's metered spend; shown on the panel.
+- **Reconciliation panel:** vendor-reported counters (limit, remaining, delta) beside proxy counts and the gap. It stays empty until a vendor sends rate-limit headers.
+- **Sessions persist** in table `console_sessions` (SHA-256 of the cookie only), so a restart no longer signs everyone out. Login lockout stays in memory.
+- **Feed:** polling interval is now 1 s. Measured in Chrome from sending a request to the row being visible: 1.39 s in three runs (includes the request itself). Still polling, not SSE.
+
+### Not built / remaining Phase 5 gaps
+1. **Feed is polling**, not SSE/WebSocket; no cost, cache hit/miss or rule columns (usage events do not store them; needs a schema change and migration).
+2. Reviewer and admin share one token per role; the sign-in name is self-declared. No individual accounts or SSO.
+3. No compile or re-extract UI and no vendor registration UI (admin API and `scripts/compile_doc.py` only).
+4. No alert delivery (email or Slack); `alert` actions are only recorded.
+5. Lockout is per client address and in memory; behind a proxy all users would share one address.
+6. Reconciliation has only been exercised with unit-level counters, not a live vendor account.
 
 ## Next step (Phase 4)
 

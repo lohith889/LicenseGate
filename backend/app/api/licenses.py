@@ -31,7 +31,9 @@ def _st(request: Request) -> LGState:
 
 
 def _actor(request: Request) -> str:
-    return (request.headers.get("x-lg-actor") or "admin")[:64]
+    # A console session sets request.state.actor; the admin token uses the header.
+    return (getattr(request.state, "actor", None) or request.headers.get("x-lg-actor")
+            or "admin")[:64]
 
 
 def _llm(st: LGState) -> LLMClient:
@@ -162,6 +164,31 @@ def review_panel(license_id: int, request: Request) -> dict[str, Any]:
             for r in s.scalars(select(PolicyReview).where(PolicyReview.license_id == license_id)
                                .order_by(PolicyReview.id))]
         return view
+
+
+@router.get("/{license_id}/what-if")
+def what_if(license_id: int, request: Request, hours: int = 24) -> dict[str, Any]:
+    """Replay recent recorded requests for this vendor through the draft policy."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.db.models import UsageEvent, Vendor, VirtualKey
+    from app.proxy.replay import recorded_from, replay
+
+    hours = max(1, min(hours, 24 * 14))
+    with _st(request).sessions() as s:
+        lic = review.get_license(s, license_id)
+        policy, _issues = parse_policy(lic.policy)
+        if policy is None:
+            raise LGError(422, "LG_POLICY_INVALID", "the draft does not pass schema validation")
+        since = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+        rows = s.execute(
+            select(UsageEvent, VirtualKey.priority)
+            .join(Vendor, UsageEvent.vendor_id == Vendor.id)
+            .outerjoin(VirtualKey, UsageEvent.virtual_key_id == VirtualKey.id)
+            .where(Vendor.slug == lic.vendor_slug, UsageEvent.ts >= since)
+            .order_by(UsageEvent.id).limit(20000)).all()
+        out = replay(recorded_from(rows), policy)
+        return {**out, "vendor": lic.vendor_slug, "hours": hours, "license_id": license_id}
 
 
 class EditIn(BaseModel):

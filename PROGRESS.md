@@ -370,6 +370,10 @@ Added `tests/integration/test_resend_groq_thresholds.py`: Resend critical traffi
 
 The user left the choice to me. Geoapify v4 (#7) is now active in observe mode, replacing v3 (#4). Its only difference from v3 is the pinned catalog digest (`catalog_sha256`); every other field is identical, and v4 was the version reviewed against both Geoapify documents. A live TableTonight plan afterwards returned location, restaurants, weather, events and routes all `ok`. Activation recorded as `console-admin`. The earlier note that "v4 is live" is now true.
 
+### mTLS restart check (2026-12-18)
+
+Gate restarted with `LG_MTLS_REQUIRED=true` and `--client-ca deploy/ca/root-ca.pem`; TableTonight restarted with `TT_CLIENT_CERT_DIR=deploy/ca`. Direct calls with the planner virtual key, measured: no certificate 401 `LG_MTLS_REQUIRED`; search-service certificate 403 `LG_MTLS_IDENTITY_MISMATCH`; planner-service certificate 200. A first test script showed 401 for all three because it did not present the certificate (its fault, not the gate's); an explicit `ssl.SSLContext` with `load_cert_chain` fixed it. Through the app, `/api/plan` returned every section `ok` and `/api/currency` returned a real rate. Test reservations held in memory by the earlier app instances were lost on restart.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

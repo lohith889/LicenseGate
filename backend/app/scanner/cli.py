@@ -54,6 +54,11 @@ def reviewed(root: Path | dict[str, str], service: str, database: Path,
 
 
 def main(argv: list[str] | None = None) -> int:
+    args_in = sys.argv[1:] if argv is None else argv
+    if args_in[:1] and args_in[0] in {"login", "init", "dev"}:
+        from app.devcli import main as dev_main
+
+        return dev_main(args_in)
     parser = argparse.ArgumentParser(prog="lg")
     cmd = parser.add_subparsers(required=True).add_parser("scan")
     cmd.add_argument("root")

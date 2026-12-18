@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     admin_token: SecretStr
     viewer_token: SecretStr | None = None
     reviewer_token: SecretStr | None = None
+    # Developers' token: can only issue sandbox (env=dev) keys, nothing else.
+    dev_token: SecretStr | None = None
+    sandbox_daily_requests: int = Field(default=25, ge=1)
+    sandbox_key_days: int = Field(default=7, ge=1, le=30)
 
     # Dev mode only relaxes the *listener* check in scripts/run_gate.py (plain HTTP on loopback).
     # It never relaxes outbound TLS verification.

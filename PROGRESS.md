@@ -12,7 +12,7 @@
 | 4. Scanner, reconciliation, forecasting | In progress | M4 local acceptance checks passed. M2 summary and M4 PR workflow need hosted verification |
 | 5. Console | **Done (with noted gaps)** | 650 offline tests passed (includes a real-Chrome journey over TLS); ruff and mypy clean; measured feed delay 1.4 s; see Phase 5 record |
 | 6. Reference application (TableTonight NYC) | **Done (with noted gaps)** | 701 offline tests passed; live plan, currency, Resend delivery, revoked-key rejection, mTLS, latency measured (gate p50 314 ms vs direct 286 ms, 20 requests). Gaps listed under "Phase 6 open items" below. |
-| 7. Developer-time experience | Not started | |
+| 7. Developer-time experience | In progress | Scene 1 (day one) built and run live: `lg login`, `lg init`, `lg dev`; sandbox keys. 708 offline tests passed. See Phase 7 record. |
 
 ## Pending verification
 
@@ -470,6 +470,20 @@ Possible manual reconciliation: proxy-metered Geoapify requests in `licensegate.
 3. **Reconciliation:** automatic reconciliation cannot run with Geoapify or Frankfurter (no rate-limit headers). Manual comparison with the Geoapify dashboard (33 proxy-metered requests on 2026-12-18) still needs the dashboard figure from the user. The planted legacy script is found by the scanner but its usage is not reconciled.
 4. **Unverified vendor facts:** Tickets.dev free-catalog limits are unpublished; Groq plan limits (10/min, 100/day for `openai/gpt-oss-120b`) need confirming at console.groq.com/settings/limits; OpenWeather `hard_cap` is false pending the user's plan confirmation; cache TTL is 0 for all vendors.
 5. **Not built:** scheduled and off-machine backups and a restore drill, master-key rotation, a Playwright drive of the reserve-and-email path, SSE feed, SSO, hosted CI.
+
+## Phase 7 record (started 2026-12-18)
+
+### Scene 1: day one (built)
+
+- **Developer token:** `LG_DEV_TOKEN` (new setting, unset by default) can only call `POST /api/dev/sandbox-key`. It is not an admin token (a test checks it gets 401 on `/api/keys`).
+- **Sandbox key:** `env=dev`, `priority=batch`, expires after `LG_SANDBOX_KEY_DAYS` (7), audited as `key.issue_sandbox`. Each sandbox key has a daily cap `LG_SANDBOX_DAILY_REQUESTS` (25), then 429 `LG_SANDBOX_CAP`. The cap counter is in memory and resets when the gate restarts.
+- **Production allowance:** requests from `dev` keys are not recorded on the vendor meters (test: `daily_used` stays 0). They still spend the real vendor's quota, since the vendor sees them.
+- **mTLS:** `dev` keys skip the service-certificate identity check (laptops have no service certificates); the gate's own server certificate is still verified by the client. Production keys still need the matching certificate (tested).
+- **CLI** (`backend/app/devcli.py`, dispatched from `lg`): `lg login --gate-url https://... [--ca file]` saves the URL (https only) in `~/.licensegate/config.json`; `lg init --team T --service S` reads the token from `LG_DEV_TOKEN`, writes the key to `.lg/sandbox.env` and adds `.lg/` to `.gitignore`, prints only the key prefix; `lg dev -- <command>` runs the command with `LG_GATE_URL`, `LG_CA_BUNDLE`, `LG_VIRTUAL_KEY` set. The token is never written to disk.
+- **Verified:** tests `test_sandbox.py` (4) and `test_devcli.py` (3); offline suite 708 passed, 21 deselected; ruff and mypy clean. Live: against the running mTLS gate, `lg login`, `lg init` and `lg dev` (in a scratch folder with a scratch home) issued a key and a real Frankfurter request through the gate returned 200.
+- **Not covered:** the allowed-environments guard. Active policies list only `prod`, so in enforce mode a `dev` key would be refused by the environment guard; sandbox use works in observe mode. Whether vendors permit non-production use is a per-vendor question for review. The live gate now runs with a throwaway `LG_DEV_TOKEN` generated for this check; set your own in `.env` to keep the feature on.
+
+Scenes 2 to 7 not started: pre-commit/IDE scanner patch suggestion, PR gate, policy-as-code PR, new vendor in a day, deprecation hand-off, cost awareness.
 
 ## Phase 4 verification follow-up
 

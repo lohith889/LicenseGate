@@ -96,7 +96,9 @@ async def proxy(vendor: str, path: str, request: Request) -> Response:
     try:
         ident, rec, vendors, lookup_policy = await run_in_threadpool(
             identify, st, request.headers.get("x-lg-key"), vendor)
-        if st.settings.mtls_required:
+        # Sandbox (dev) keys are for laptops without service certificates; they are capped,
+        # expiring and never use vendor meters. Server TLS verification still applies.
+        if st.settings.mtls_required and ident.env != "dev":
             require_service_identity(request, ident.service)
         build_upstream_url(rec.base_url, path)  # reject a bad path before reading the body
         body = await _read_body(request, st.settings.max_request_body_bytes)

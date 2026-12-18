@@ -50,6 +50,8 @@ class LGState:
     cache: ResponseCache = field(default_factory=ResponseCache)
     # (vendor, alert tag, UTC date) already raised, so one alert finding per day
     alerted: set[tuple[str, str, str]] = field(default_factory=set)
+    # sandbox requests used per (virtual key id, UTC date); sandbox keys never touch vendor meters
+    sandbox_used: dict[tuple[int, str], int] = field(default_factory=dict)
     adapters: AdapterRegistry = field(default_factory=lambda: _default_adapters())
     # Returns the LLM client for contract extraction; replaced by a double in tests.
     llm_factory: Callable[[], Any] | None = None

@@ -260,6 +260,15 @@ async def execute(st: LGState, ident: KeyIdentity, rec: VendorRecord, inb: Inbou
                   request_id: str, *, replay: bool = False,
                   vendors: dict[str, Vendor] | None = None,
                   lookup_policy: LicensePolicy | None = None) -> Outcome:
+    sandbox = ident.env == "dev"
+    if sandbox and not replay:
+        used_key = (ident.id, utcnow_iso()[:10])
+        used = st.sandbox_used.get(used_key, 0)
+        if used >= st.settings.sandbox_daily_requests:
+            raise LGError(429, "LG_SANDBOX_CAP",
+                          "sandbox key reached its daily cap of "
+                          f"{st.settings.sandbox_daily_requests} requests")
+        st.sandbox_used[used_key] = used + 1
     policy = st.policies.get(rec.slug)
     if policy is None:
         if st.settings.require_policy:
@@ -307,7 +316,8 @@ async def execute(st: LGState, ident: KeyIdentity, rec: VendorRecord, inb: Inbou
         if decision.action == "allow" and decision.cache_ttl:
             key = cache_key(ident.team, rec.slug, inb.method, inb.path, inb.query, inb.body)
             hit = st.cache.get(key)
-        if not decision.refuses and hit is None:
+        # a sandbox (dev) key never uses the vendor meter
+        if not decision.refuses and hit is None and not sandbox:
             counted = str(decision.params["to"]) if decision.action == "failover" else rec.slug
             st.meters.record_request(counted)
 

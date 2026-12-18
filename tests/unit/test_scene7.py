@@ -19,8 +19,8 @@ def test_migration_and_repeated_site(tmp_path: Path) -> None:
     head = repo(tmp_path / "head", geo * 2 + old.replace("v1/latest", "v2/rates"))
     report = estimate(base, head)
     assert "| frankfurter (policy v1) | 1 | 1 | +0 | unknown | unknown |" in report
-    assert "| geoapify (policy v4) | 1 | 0 | +100 | +3.33% | unknown |" in report
-    assert "| geoapify (policy v4) | 0 | 1 | -30 | -1% |" in estimate(head, base, 30)
+    assert "| geoapify (policy v5) | 1 | 0 | +100 | +3.33% | unknown |" in report
+    assert "| geoapify (policy v5) | 0 | 1 | -30 | -1% |" in estimate(head, base, 30)
     assert "No detected changes" in estimate(head, head)
 
 

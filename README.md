@@ -1,5 +1,7 @@
 # LicenseGate
 
+See [workspace layout](docs/workspace.md) for source folders, local state and archives.
+
 Active external API governance: vendor contracts become human-approved, vendor-specific policies; an egress proxy enforces them; scanners and runtime audits find violations; a console shows and controls everything.
 
 - **What to build:** [PLAN.md](PLAN.md)

@@ -43,6 +43,8 @@ frontend/dist/
 vendor_docs/
 Policy PDF/
 licensegate_project_plan.md
+docs/archive/local/
+.claude/settings.local.json
 # Separate local DriftPilot checkout and offline scan reports
 /Self-Maintaining-API-Drift/
 /.driftpilot/

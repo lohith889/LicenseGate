@@ -20,12 +20,35 @@
   <form id="plan-form">
     <label for="city">City</label>
     <input id="city" name="city" value="New York City" maxlength="80">
+    <label for="day">Check national holidays on</label>
+    <input type="date" id="day">
     <button type="submit" id="plan-btn">Plan my evening</button>
   </form>
   <p id="plan-status" class="status" role="status"></p>
+  <p id="holiday"></p>
   <section id="weather-box"><h2>Weather</h2><p id="weather">Not loaded.</p></section>
   <section id="restaurants-box"><h2>Restaurants</h2><ul id="restaurants"></ul></section>
   <section id="events-box"><h2>Events</h2><ul id="events"></ul></section>
+  <section>
+    <h2>Convert a budget</h2>
+    <form id="fx">
+      <label for="amount">Budget in USD</label>
+      <input id="amount" type="number" min="0" step="0.01" value="50" required>
+      <label for="quote">Target currency</label>
+      <input id="quote" value="EUR" pattern="[A-Za-z]{3}" maxlength="3" required>
+      <button>Convert</button>
+    </form>
+    <p role="status" id="converted"></p>
+  </section>
+  <section>
+    <h2>Evening concierge</h2>
+    <form id="ask">
+      <label for="question">What would you like to do?</label>
+      <input id="question" maxlength="1000" required placeholder="Plan a two-hour evening">
+      <button>Ask concierge</button>
+    </form>
+    <p role="status" id="answer" style="white-space:pre-wrap"></p>
+  </section>
   <section id="reserve-box">
     <h2>Reserve a table</h2>
     <form id="reserve-form">
@@ -49,9 +72,16 @@
     ev.preventDefault();
     $("plan-status").textContent = "Loading...";
     $("plan-status").className = "status";
-    const r = await fetch("/api/plan?city=" + encodeURIComponent($("city").value));
+    const query = new URLSearchParams({city: $("city").value});
+    if ($("day").value) query.set("date", $("day").value);
+    $("holiday").textContent = "";
+    const r = await fetch("/api/plan?" + query).catch(() => null);
+    if (!r) { $("plan-status").textContent = "Connection failed. Try again."; return; }
     if (!r.ok) { $("plan-status").textContent = "Could not load the plan (HTTP " + r.status + ")."; $("plan-status").className = "status error"; return; }
     const d = await r.json();
+    if (query.has("date")) $("holiday").textContent = d.holidays?.status === "ok"
+      ? query.get("date") + " · " + (d.holidays.data.names.join(", ") || "No national holiday")
+      : "Holiday information unavailable.";
     const state = ["location", "restaurants", "weather", "events", "route"].map((k) => k + ": " + (d[k] ? d[k].status : "n/a"));
     $("plan-status").textContent = state.join(" | ");
     if (d.weather && d.weather.status === "ok") {
@@ -65,6 +95,32 @@
     const ev2 = (d.events && d.events.status === "ok") ? d.events.data.events.slice(0, 10) : [];
     fill($("events"), ev2, (e) => e.name + (e.venue && e.venue.name ? " at " + e.venue.name : ""));
     $("attribution").textContent = (d.attribution || []).join("  |  ");
+  });
+  function action(id, output, run) {
+    $(id).addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const button = $(id).querySelector("button");
+      button.disabled = true;
+      $(output).textContent = "Loading…";
+      try { $(output).textContent = await run(); }
+      catch { $(output).textContent = "Service unavailable. Try again."; }
+      finally { button.disabled = false; }
+    });
+  }
+  action("fx", "converted", async () => {
+    const quote = $("quote").value.toUpperCase();
+    const amount = $("amount").valueAsNumber;
+    const d = await (await fetch("/api/currency?to=" + encodeURIComponent(quote))).json();
+    if (d.status !== "ok") return "Rate unavailable for " + quote;
+    return amount + " USD = " + (amount * d.data.rates[quote]).toFixed(2) + " " + quote +
+      " · Frankfurter / ECB · " + d.data.date;
+  });
+  action("ask", "answer", async () => {
+    const d = await (await fetch("/api/concierge", {method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:$("question").value, city:$("city").value})})).json();
+    if (d.status !== "ok") return "Concierge unavailable.";
+    return (d.pii_removed ? "Personal details removed before sending.\n" : "") + d.data;
   });
   $("reserve-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();

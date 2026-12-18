@@ -1,6 +1,6 @@
 # LicenseGate: Active External API Governance & License Control Plane
 
-**Status:** consolidated plan (supersedes `licensegate_project_plan.md`, which is kept only as history).
+**Status:** consolidated plan (supersedes `docs/archive/local/licensegate_project_plan.md`, which is kept only as local history).
 **Audience:** the build team and any coding agent. Agent working rules live in [AGENTS.md](AGENTS.md).
 
 ## Contents
@@ -547,6 +547,50 @@ Use a local target of under 1 second per in-process host-mode scan of `apps/tabl
 ---
 
 ## 8. Demo scripts
+
+### Demo execution policy
+
+Updated to reflect the user's demo instructions. Keep every configured real
+vendor available throughout the demonstration. Use Tickets.dev, Geoapify,
+Calendarific, OpenWeather, Open-Meteo, FreeRoute, Frankfurter, Resend and Groq
+in their implemented roles, plus the approved Open-Meteo Geocoding addition.
+The prior Ticketmaster and OpenRouteService replacements remain in effect.
+Do not disable a real provider, revoke an application key, lower a real
+allowance, exhaust a free quota or change a real policy to stage a failure.
+Existing approved policies continue to apply. This instruction does not
+remove contractual limits or transport enforcement.
+
+Use an additional isolated demonstration vendor for quota spikes, cache
+thresholds, shedding, throttling, blocking, capped overage, deferral, model
+downgrade, simulated failover and reconciliation discrepancies. Use a separate
+temporary database, keys and meters. Current implementation permits test
+doubles only inside automated tests, so run these demonstrations through the
+existing tests under tests/ and label the results simulated. A standalone
+mock service would require a separate implementation change and is deferred.
+Test doubles must never replace the real vendors in the running application.
+
+Proceed in this order.
+
+1. Check application and console health, configured vendor availability and
+   current approved policy states. Record gaps without changing real policies.
+2. Show the real TableTonight journey, holidays, walking routes, currency and
+   concierge. Show Open-Meteo and the added geocoder with small real requests
+   when their normal application paths do not call them. Record vendor usage.
+3. Demonstrate reservations and Resend using the isolated test, as requested
+   by the user. Live email is omitted. Keep real Resend configured and available.
+4. Show team and service attribution, review controls, validator errors and
+   lifecycle decisions. Use additional test identities and isolated state for
+   revocation, rejected drafts and invalid policy examples.
+5. Run isolated threshold and failure scenarios with clear simulated labels.
+   Keep every real application vendor available while these tests run.
+6. Show real certificate status, audit-chain checks, scanner findings, forecast
+   and API-BOM. Use isolated tests for deliberately invalid TLS configurations.
+7. Present the existing developer workflow and hosted PR evidence. Record
+   implemented behavior, observed results, timings and outstanding limitations
+   separately. Keep deferred acceptance gaps visible.
+
+This execution policy governs the demonstrations below wherever a scripted
+step would otherwise restrict a real vendor or send a live email.
 
 ### Why LicenseGate beats a simple dashboard
 

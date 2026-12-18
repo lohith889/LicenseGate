@@ -2,7 +2,7 @@
   "calendarific": {"version": 1, "monthly": 500},
   "frankfurter": {"version": 1},
   "freeroute": {"version": 1, "daily": 1000},
-  "geoapify": {"version": 4, "daily": 3000},
+  "geoapify": {"version": 5, "daily": 3000},
   "groq": {"version": 1, "daily": 100},
   "open-meteo": {"version": 1, "daily": 10000, "monthly": 300000},
   "open-meteo-geocoding": {"version": 1, "daily": 10000, "monthly": 300000},

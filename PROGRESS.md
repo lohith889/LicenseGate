@@ -411,6 +411,10 @@ The user answered four open questions in chat:
 - **Cache TTL:** stays 0 for all vendors.
 - **Resend:** stays in observe mode. The PII guard is built but not enforced for Resend.
 
+### Gate reloaded and OpenWeather attribution shown (2026-12-18)
+
+The gate (mTLS required, port 8443) and TableTonight (port 8000) were restarted to load policy #14. Live `/api/currency` returned a real rate and `/api/plan` returned location, restaurants, weather, events and routes all `ok`. TableTonight now adds "Weather data by OpenWeather (https://openweathermap.org)" to the attribution list whenever OpenWeather serves the weather (previously it was missing). `tests/unit/test_tabletonight.py`: 11 passed; ruff clean. Attribution text is still to be checked on the rendered page.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

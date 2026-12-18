@@ -187,6 +187,8 @@ def create_app(gate: GateClient, *, mail_from: str = "TableTonight <onboarding@r
                 "© FreeRoute | © OpenStreetMap contributors")
         if out["weather"].get("served_by") == "open-meteo":
             out["attribution"].append("Weather data by Open-Meteo.com (CC BY 4.0)")
+        elif out["weather"]["status"] == "ok":  # OpenWeather served it (attribution is mandatory)
+            out["attribution"].append("Weather data by OpenWeather (https://openweathermap.org)")
         return out
 
     @app.get("/api/currency")

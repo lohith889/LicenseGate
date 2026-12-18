@@ -403,6 +403,14 @@ Sources read: https://console.groq.com/docs/rate-limits, /docs/prompt-caching, h
 - **OpenWeather:** the app calls `data/2.5/weather` (free plan: 60 calls/min, 1,000,000/month). Active policy #5 carried the One Call figure (1,000/day, `hard_cap: true`). Overage on the free plan is not stated as billing; the account may be suspended after a warning email. One Call bills calls over 1,000/day (default dashboard limit is 2,000; setting it to 1,000 is the only protection, unverifiable from here). Pages state no caching rule and recommend at most one call per location per 10 minutes. Attribution is mandatory (FAQ).
 - **Draft #14 (openweather v2, state draft, parent #5):** `monthly_quota` 1,000,000, `requests_per_minute` 60, `daily_quota` removed, `hard_cap` false (reviewer must confirm), cache TTL left at 0, rules and failover unchanged. Validator: no issues. **Not approved and not active**: policy #5 stays live until a human approves and activates #14. The attribution requirement is not represented in the policy (the field is a header check) and must be shown in the app UI.
 
+### Decisions recorded (2026-12-18)
+
+The user answered four open questions in chat:
+- **OpenWeather:** draft #14 approved and activated in observe mode by `admin:sample` (the user's admin identity, used on their instruction). #5 is now `superseded`. Recorded this way because the user approved in chat, not in the console.
+- **Groq:** the user confirmed 10 requests/min and 100/day for `openai/gpt-oss-120b`; policy #9 unchanged.
+- **Cache TTL:** stays 0 for all vendors.
+- **Resend:** stays in observe mode. The PII guard is built but not enforced for Resend.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

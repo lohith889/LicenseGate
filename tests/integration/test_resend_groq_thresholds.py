@@ -28,7 +28,8 @@ def test_resend_critical_traffic_is_deferred_not_blocked(
     lg.activate(policy_doc(
         "resend", RESEND, billing={"daily_quota": 100, "hard_cap": True,
                                    "internal_allowance": {"daily": 3}},
-        on_limit={"mode": "defer", "params": {"retry_after": "window_reset"}}))
+        on_limit={"mode": "defer", "params": {"retry_after": "window_reset"}},
+        legal_invariants={"pii_allowed": True}))  # this test is about deferral, not PII
     notify = lg.key(service="notify-service", priority="critical")
     sent = [lg.call(notify, "/emails", vendor="resend", method="POST",
                     json={"to": ["a@example.com"], "subject": f"n{i}"}) for i in range(5)]

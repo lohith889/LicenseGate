@@ -374,6 +374,18 @@ The user left the choice to me. Geoapify v4 (#7) is now active in observe mode, 
 
 Gate restarted with `LG_MTLS_REQUIRED=true` and `--client-ca deploy/ca/root-ca.pem`; TableTonight restarted with `TT_CLIENT_CERT_DIR=deploy/ca`. Direct calls with the planner virtual key, measured: no certificate 401 `LG_MTLS_REQUIRED`; search-service certificate 403 `LG_MTLS_IDENTITY_MISMATCH`; planner-service certificate 200. A first test script showed 401 for all three because it did not present the certificate (its fault, not the gate's); an explicit `ssl.SSLContext` with `load_cert_chain` fixed it. Through the app, `/api/plan` returned every section `ok` and `/api/currency` returned a real rate. Test reservations held in memory by the earlier app instances were lost on restart.
 
+### Ticketmaster policy #1 retired (2026-12-18)
+
+Ticketmaster has no vendor row and no traffic since Tickets.dev replaced it. At the user's request, #1 was set to `superseded` with a review record (`retired`) and an audit entry, by a one-off script, because no retire action exists in the console or API. The audit chain verified after the change (86 rows, ok). A proper retire action is not built.
+
+### Resend pii_allowed decision (2026-12-18)
+
+The user chose to keep `pii_allowed: false` for Resend and asked me to proceed without choosing between refuse and redact. I chose **refuse** (a recipient address cannot be redacted and still be emailed).
+
+Built: `backend/app/proxy/pii.py` (pure pattern detector for email, formatted phone and Luhn-valid card numbers in the query and body; it reports types only, never values) and a check in `execute()` for vendors whose active policy has `pii_allowed: false`. In enforce mode the request is refused with 403 `LG_PII_BLOCKED` and never sent. In observe mode it is sent and finding `PII_TO_VENDOR` (high) is recorded with the types only. Tests: `tests/unit/test_pii_guard.py` (14 tests: detector table, enforce, clean request, observe finding, `pii_allowed: true`). Two older defer tests send an email address and now set `pii_allowed: true` because they test deferral. Offline suite after the change: 692 passed, 20 deselected; ruff clean; mypy clean (69 files).
+
+Limits: it does not detect names or free text, only the three patterns; the `pii_filter` redact guard is still not built; the path is not scanned. Resend is active in **observe** mode, so TableTonight's confirmation emails are still sent and now raise `PII_TO_VENDOR` findings; switching Resend to enforce would block the reservation email feature. The running gate must be restarted to load this code. Not run live against Resend.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

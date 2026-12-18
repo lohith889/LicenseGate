@@ -251,7 +251,8 @@ def test_defer_queues_encrypted_then_replays_after_the_window_resets(
     lg.vendor("geo")
     lg.activate(policy_doc("geo", billing={"meter": "requests", "daily_quota": 2,
                                            "hard_cap": True}, on_limit={"mode": "defer"},
-                           ops={"criticality": "critical"}))
+                           ops={"criticality": "critical"},
+                           legal_invariants={"pii_allowed": True}))  # deferral test, not PII
     key = lg.key()
     lg.call(key, "/a")
     lg.call(key, "/b")

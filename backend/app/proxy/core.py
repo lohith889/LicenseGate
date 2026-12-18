@@ -23,6 +23,7 @@ from app.db.models import DeferredRequest, Vendor, VirtualKey
 from app.db.session import utcnow_iso
 from app.errors import LGError
 from app.proxy.cache import cache_key, is_storable
+from app.proxy.pii import find_pii
 from app.proxy.policy_engine import Decision, RequestCtx, decide
 from app.security.honeytokens import detect
 from app.security.http_client import TransportPolicy
@@ -273,6 +274,16 @@ async def execute(st: LGState, ident: KeyIdentity, rec: VendorRecord, inb: Inbou
     ctx = RequestCtx(rec.slug, ident.env, ident.priority, ident.team, ident.service,
                      inb.method, inb.path)
     findings: list[dict[str, Any]] = []
+    if not policy.legal_invariants.pii_allowed:
+        pii_types = find_pii([inb.body, *(f"{k}={v}" for k, v in inb.query)])
+        if pii_types:
+            if enforce:
+                raise LGError(403, "LG_PII_BLOCKED",
+                              f"vendor '{rec.slug}' does not allow personal data "
+                              f"({', '.join(pii_types)}); request not sent")
+            findings.append({"vendor_id": rec.id, "severity": "high", "rule_id": "PII_TO_VENDOR",
+                             "evidence_redacted": f"policy pii_allowed=false; request contains "
+                                                  f"{', '.join(pii_types)} (observe mode, sent)"})
     # Deferred replay and a policy change during body intake need a fresh lookup.
     if vendors is None or lookup_policy is not policy:
         eligible = _eligible_targets(st, policy, rec.slug)

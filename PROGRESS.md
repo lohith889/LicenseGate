@@ -457,6 +457,12 @@ Added `docs/runbook.md` (start/stop, backup and restore, chain verification, cer
 - **Found and fixed a gap:** policy `alert` rules produced alerts in the policy engine, but the proxy never recorded them. A fired alert now becomes a `POLICY_ALERT` finding (medium), once per vendor, rule and UTC day (in-memory dedupe, so a gate restart can raise it again the same day). Test: `tests/unit/test_policy_alerts.py`. The earlier statement in this file that alerts "record" was not true until now.
 - Not built: delivery of alerts by email, Slack or webhook (the rule's `channels` are not used); a Prometheus server or dashboard. Offline suite: 701 passed, 21 deselected; ruff and mypy clean.
 
+### Reconciliation: what is possible with these vendors (2026-12-18)
+
+The reconciliation monitor (`backend/app/analytics/headers.py`) compares vendor-reported counters with proxy-metered counts, but only when the vendor sends numeric `x-ratelimit-` / `ratelimit-` limit, remaining and reset headers, the limit equals the policy's quota and the reset is an epoch time in the contractual window. One real Geoapify call (test key, called directly with header names inspected) and one Frankfurter call returned **no rate-limit headers at all**, so automatic reconciliation cannot run for either. Groq and Resend send such headers but, per their documentation, with a duration or seconds-to-reset instead of an epoch, which the monitor rejects; that was read from the docs, not tested here. So the acceptance item "per-service totals reconcile with vendor-reported usage" cannot be met automatically with these free vendors.
+
+Possible manual reconciliation: proxy-metered Geoapify requests in `licensegate.db` on 2026-12-18: 33 (30 returned 200). Compare with the usage shown on the Geoapify dashboard, bearing in mind that tests and one deliberate direct call made with the same key bypass this database and will make the dashboard higher. That difference is the "unexplained usage" the planted legacy script is meant to illustrate; it has not been compared against the dashboard because the dashboard figure is not available to me.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

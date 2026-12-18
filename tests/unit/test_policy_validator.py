@@ -88,6 +88,9 @@ CASES: list[tuple[str, Any, str]] = [
     ("LG-E110", lambda d: d["enforcement_rules"].append(
         {"when": "quota_pct >= 80", "action": "shed", "params": {}}), "shed nothing"),
     ("LG-E110", lambda d: d["enforcement_rules"].append(
+        {"when": "quota_pct >= 95", "action": "shed",
+         "params": {"services": "partner-widget"}}), "shed service must be a list"),
+    ("LG-E110", lambda d: d["enforcement_rules"].append(
         {"when": "quota_pct >= 80", "action": "failover", "params": {}}), "failover no target"),
     ("LG-E111", lambda d: d["enforcement_rules"].append(
         {"when": "burst_rate_pct >= 70", "action": "alert"}), "burst trigger without burst limit"),

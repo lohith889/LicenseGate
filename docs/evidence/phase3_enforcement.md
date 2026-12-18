@@ -1,5 +1,30 @@
 # Evidence: Phase 3 enforcement (2026-12-18)
 
+## Phase 6 Geoapify thresholds
+
+Run `.venv\Scripts\python -m pytest -q tests/integration/test_geo_thresholds.py`
+with LG_TEST_GEOAPIFY_KEY in the local .env for the network case.
+The isolated gateway uses a test policy with an internal allowance of 20.
+It advances 16 counter units locally before the first call and another two
+before the 95% checks. These increments do not represent vendor usage.
+
+| Starting count | Request | Observed result |
+| --- | --- | --- |
+| 16 | Search | HTTP 200, uncached |
+| 19 | Batch, then partner widget | Both HTTP 503 |
+| 19 | Standard search | HTTP 200 |
+| 20 | Search with block | HTTP 403 |
+| 20 | Search after switching to 5% overage | HTTP 200 |
+| 21 | Next search | HTTP 403, LICENSE_OVERAGE_CAP_REACHED |
+
+The network case passed in 6.70 seconds after network access was granted.
+Only three lookups were forwarded in the successful run. No vendor billing
+overage was tested. The offline case verified a cache miss followed by a hit
+at the 80% threshold and checked attribution of the two shed calls.
+The deployed Geoapify v4 policy is in observe mode, forbids caching and
+requires approval at the limit. Live caching needs explicit rights and a
+reviewed policy change. The deployed policy was left intact.
+
 ## Phase 6 live weather follow-up
 
 The isolated gate test passed in 4.21 seconds with network access after a
@@ -79,3 +104,12 @@ These single-machine measurements exclude live vendor network latency.
    `active_override`.
 3. A caching rule that contradicts a contract with `max_cache_ttl_seconds: 0` is refused at
    approval by LG-E101, so it cannot reach the proxy (asserted in a test).
+
+## Phase 6 Resend deferral and Groq downgrade
+
+Run `.venv\Scripts\python -m pytest -q tests/integration/test_resend_groq_thresholds.py -m "network or not network"` with `LG_GROQ_API_KEY` in the local `.env` for the live case.
+
+- **Resend (test double only, no email sent).** Internal allowance of 3 a day, `on_limit` defer, a `critical` key. Five calls returned 200, 200, 200, 202, 202. The meter stayed at 3, two requests were queued and unreadable through the API, and no call returned 403 or 429.
+- **Groq (two real requests).** Isolated budget of $1.00 with a rule at 50%. The first real call kept the requested model (`openai/gpt-oss-120b`, under 50%). The meter was then advanced locally to 60% without vendor traffic. The second real call, still asking for the big model, was answered by `openai/gpt-oss-20b` and the usage event recorded `downgrade_model`. The live Groq policy was not changed.
+- **Behavior to know.** The first version of this test used a $0.05 budget, and one real call took spend to 1,170% of it. At 100% the engine hands the decision to `on_limit` (here `alert_only`, so the request was allowed at the big model) and the downgrade rule is not reached. Downgrade acts between its threshold and the limit.
+- Not verified live: Resend deferral against the real vendor (needs recipient authorization and a settled PII decision for the Resend policy).

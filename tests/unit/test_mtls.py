@@ -13,6 +13,8 @@ from typing import Any
 import httpx
 import pytest
 import uvicorn
+from apps.tabletonight.gate import SERVICES, GateClient
+from fastapi.testclient import TestClient
 from scripts.make_local_ca import make_ca, make_leaf
 
 from app.config import Settings
@@ -23,11 +25,12 @@ from tests.doubles.vendor import EchoVendor
 
 
 @pytest.fixture
-def gate(tmp_path: Path, settings: Settings, admin: dict[str, str]) -> Iterator[dict[str, Any]]:
+def gate(tmp_path: Path, settings: Settings, admin: dict[str, str],
+         request: pytest.FixtureRequest) -> Iterator[dict[str, Any]]:
     settings.mtls_required = True
     ca_cert, ca_key = make_ca(tmp_path)
     server_cert = make_leaf(tmp_path, "localhost", ca_cert, ca_key)
-    for service in ("web-bff", "other-svc"):
+    for service in {"web-bff", "other-svc", *SERVICES.values()}:
         make_leaf(tmp_path, service, ca_cert, ca_key, client=True)
     other = tmp_path / "other-ca"
     other.mkdir()
@@ -36,8 +39,10 @@ def gate(tmp_path: Path, settings: Settings, admin: dict[str, str]) -> Iterator[
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = int(s.getsockname()[1])
+    app = (create_app(settings) if request.node.get_closest_marker("network")
+           else create_app(settings, client_factory=double_factory(EchoVendor())))
     server = uvicorn.Server(uvicorn.Config(
-        create_app(settings, client_factory=double_factory(EchoVendor())), host="127.0.0.1",
+        app, host="127.0.0.1",
         port=port, log_level="warning", ssl_certfile=str(server_cert),
         ssl_keyfile=str(tmp_path / "localhost-key.pem"), ssl_ca_certs=str(tmp_path / "root-ca.pem"),
         ssl_cert_reqs=ssl.CERT_OPTIONAL, http=MTLSProtocol))
@@ -61,9 +66,49 @@ def gate(tmp_path: Path, settings: Settings, admin: dict[str, str]) -> Iterator[
                          headers=admin).status_code == 201
         issued = anon.post("/api/keys", headers=admin, json={
             "team": "product", "service": "web-bff", "env": "prod"}).json()
-    yield {"client": client, "issued": issued, "admin": admin, "other_ca": other}
+    yield {"client": client, "issued": issued, "admin": admin, "other_ca": other,
+           "app": app, "base": base}
     server.should_exit = True
     thread.join(timeout=10)
+
+
+def test_roles(gate: dict[str, Any], tmp_path: Path) -> None:
+    from tests.conftest import make_helpers
+
+    lg = make_helpers(TestClient(gate["app"]), gate["admin"])
+    keys = {role: lg.key(service=service) for role, service in SERVICES.items()}
+    client = GateClient(gate["base"], keys, ca_bundle=str(tmp_path / "root-ca.pem"),
+                        cert_dir=str(tmp_path))
+    try:
+        for role in keys:
+            assert client.call(role, "geo", "x").status == 200
+        keys["route"] = keys["events"]
+        assert client.call("route", "geo", "x").code == "LG_MTLS_IDENTITY_MISMATCH"
+    finally:
+        client.close()
+
+
+@pytest.mark.network
+def test_live_allowance(gate: dict[str, Any], tmp_path: Path) -> None:
+    from tests.conftest import make_helpers
+    from tests.unit.test_enforcement_proxy import policy_doc
+
+    lg = make_helpers(TestClient(gate["app"]), gate["admin"])
+    url = "https://api.open-meteo.com"
+    lg.vendor("open-meteo", url)
+    lg.activate(policy_doc("open-meteo", url, billing={
+        "meter": "requests", "daily_quota": 5000, "hard_cap": True,
+        "internal_allowance": {"daily": 1}}, on_limit={"mode": "block"}))
+    client = GateClient(gate["base"], {"planner": lg.key(service="planner-service")},
+                        ca_bundle=str(tmp_path / "root-ca.pem"), cert_dir=str(tmp_path))
+    try:
+        params = {"latitude": 40.71, "longitude": -74.01, "current": "temperature_2m"}
+        first = client.call("planner", "open-meteo", "v1/forecast", params=params)
+        assert first.status == 200 and "temperature_2m" in first.data["current"]
+        second = client.call("planner", "open-meteo", "v1/forecast", params=params)
+        assert second.status == 403 and second.code == "LICENSE_QUOTA_EXCEEDED"
+    finally:
+        client.close()
 
 
 def test_identity_is_enforced(gate: dict[str, Any]) -> None:

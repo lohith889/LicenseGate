@@ -36,7 +36,20 @@ The seed script registers the vendors and writes the virtual keys once to the gi
 
 ### mTLS for services
 
-`run_gate.py --client-ca deploy\ca\root-ca.pem` with `LG_MTLS_REQUIRED=true` requires a client certificate whose name matches the virtual key's service. Issue one with `make_local_ca.py --client <service>`.
+On an existing local CA, issue missing service identities with the command below.
+The original CA creation script regenerates the root, so reserve it for initial setup.
+Start the gateway with these settings when restarting the demo.
+
+```powershell
+.venv\Scripts\python -m scripts.issue_tabletonight_certs
+$env:LG_MTLS_REQUIRED="true"
+.venv\Scripts\python scripts/run_gate.py --cert deploy/ca/gate.lg.localhost.pem --key deploy/ca/gate.lg.localhost-key.pem --client-ca deploy/ca/root-ca.pem
+```
+
+In the TableTonight shell, set `$env:TT_CLIENT_CERT_DIR="deploy/ca"` alongside
+the gate URL and CA bundle above before starting the app. Leave TT_CLIENT_CERT
+and TT_CLIENT_KEY unset in this mode. The app uses a separate HTTPS connection
+pool for each service. The gateway checks the certificate name against the key.
 
 ### Checks
 

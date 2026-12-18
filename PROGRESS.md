@@ -344,9 +344,27 @@ FreeRoute #11 was active. Activated human-approved Tickets.dev #12 in observe mo
 
 Calendarific national holiday lookup and optional search-service registration are implemented. See [setup](README.md#optional-holidays). The compiler pipeline exited 1 but the database confirmed draft #13 with 500 monthly requests and no validator issues. Human confirmation is pending for hard cap, AI forwarding, environments, cache TTL and PII. Offline tests passed 674 with 17 deselected and five warnings. Ruff and mypy passed. The running app predates this change.
 
-Next, after LG_CALENDARIFIC_API_KEY is supplied and the policy reviewed and activated, seed the gateway, reload TableTonight and verify a dated plan and search-service attribution. No live holiday call was made.
+Calendarific #13 was active in observe mode. Registered the vendor and issued TT_KEY_HOLIDAYS for search-service. Started the updated app on port 8002 to preserve prior in-memory reservations. One live NYC plan for 2026-12-25 returned Christmas Day as a national holiday with Calendarific attribution. Usage event 37 recorded search-service/discovery/prod, HTTP 200, forwarded. Events, restaurants, routing and weather also returned ok. Next, verify the deployed mTLS path and enforcement with internal allowances.
 
 Replacement checks passed locally with 673 offline tests, 17 deselected and five warnings. Ruff and mypy passed. No live vendor responses verified for these replacements.
+
+### Phase 6 service identity and allowance checks
+
+Issued four client identities from the existing local CA. All seven TableTonight roles passed a TLS fixture with separate service pools. A temporary gateway on 8446 with the local database and planner key returned 401 without a certificate, 403 for the search certificate and 200 from Frankfurter with the planner certificate. The temporary server stopped after verification. The existing demo processes still need a coordinated restart using [mTLS setup](README.md#mtls-for-services). Preserve any in-memory reservations first.
+
+A separate isolated mTLS test used Open-Meteo with a one-request internal allowance and explicit block policy. First request returned 200 with temperature, second returned 403 LICENSE_QUOTA_EXCEEDED. Both live checks required network access outside the sandbox. Offline pytest passed 675 with 18 deselected and five warnings. Ruff and mypy passed after import formatting. Live policies remain unchanged. Next, verify Geoapify threshold behavior and service attribution with internal allowances.
+
+### Phase 6 Geoapify follow-up
+
+Added service targeting for shed rules with LG-E110 validation. The [isolated threshold run](docs/evidence/phase3_enforcement.md#phase-6-geoapify-thresholds) passed with three real lookups. Batch and partner calls were shed at 95%. At 100% the operator switch allowed one extra request before the 5% cap. Offline checks covered 80% caching and service attribution. Live caching remains precluded by policy v4. No deployed policies changed. Offline suite passed 677 tests with 19 deselected and five warnings. The final attribution assertions also passed separately. Ruff and mypy passed.
+
+Next, verify Resend deferral and Groq downgrade under isolated allowances. Keep live email delivery subject to explicit recipient authorization.
+
+### Phase 6 review of the other agent's work, Resend and Groq checks (2026-12-18)
+
+Reviewed the other agent's uncommitted work against the repository, not its summary: service-targeted `shed` rules, mTLS certificate script, TableTonight changes (Tickets.dev, FreeRoute, Calendarific replacing Ticketmaster and OpenRouteService, already in commit `ff33071`), and the Geoapify threshold test. Offline suite 677 passed (19 deselected), ruff and mypy clean, the live Geoapify threshold test passed (three real lookups). One correction to its notes: the **active Geoapify policy is v3 (#4)**, not v4; v4 (#7) is approved but was never activated, so "policy v4" in the Geoapify follow-up refers to a policy that is not live.
+
+Added `tests/integration/test_resend_groq_thresholds.py`: Resend critical traffic is deferred, not blocked (double only); a live Groq check shows the model downgraded at the 50% rule using two real requests. A first draft of the Groq test failed because its budget was exceeded by one call; that exposed the rule order (at 100% `on_limit` decides, not the downgrade rule), recorded in [phase3_enforcement.md](docs/evidence/phase3_enforcement.md). Details and the open items (live Resend deferral, PII decision for Resend, Geoapify v4 activation, the unreviewed Ticketmaster v1 still active) are in the Phase 6 notes above.
 
 ## Phase 4 verification follow-up
 

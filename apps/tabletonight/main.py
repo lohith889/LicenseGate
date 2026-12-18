@@ -18,9 +18,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from apps.tabletonight.app import create_app
-from apps.tabletonight.gate import GateClient
-
-ROLES = ("search", "planner", "notify", "concierge", "events", "route", "holidays")
+from apps.tabletonight.gate import SERVICES, GateClient
 
 
 def build() -> FastAPI:
@@ -30,9 +28,12 @@ def build() -> FastAPI:
     url = os.environ.get("TT_GATE_URL")
     if not url:
         sys.exit("TT_GATE_URL is required")
-    keys = {r: v for r in ROLES if (v := os.environ.get(f"TT_KEY_{r.upper()}"))}
+    keys = {r: v for r in SERVICES if (v := os.environ.get(f"TT_KEY_{r.upper()}"))}
     cert, key = os.environ.get("TT_CLIENT_CERT"), os.environ.get("TT_CLIENT_KEY")
+    if bool(cert) != bool(key):
+        sys.exit("TT_CLIENT_CERT and TT_CLIENT_KEY must be set together")
     gate = GateClient(url, keys, ca_bundle=os.environ.get("TT_CA_BUNDLE"),
+                      cert_dir=os.environ.get("TT_CLIENT_CERT_DIR"),
                       client_cert=(cert, key) if cert and key else None)
     return create_app(gate)
 

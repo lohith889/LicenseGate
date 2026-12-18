@@ -79,8 +79,13 @@ def _check_params(i: int, rule: Rule) -> list[Issue]:
         rate = p.get("rate_per_second")
         need(isinstance(rate, (int, float)) and rate > 0, "rate_per_second must be positive")
     elif a == "shed":
-        need(bool(p.get("envs")) or bool(p.get("priorities")),
-             "envs or priorities must name what to shed")
+        services = p.get("services")
+        if "services" in p:
+            need(isinstance(services, list) and bool(services)
+                 and all(isinstance(s, str) and s.strip() == s and s for s in services),
+                 "services must be a nonempty list of service names")
+        need(bool(p.get("envs") or p.get("priorities") or services),
+             "envs, priorities or services must name what to shed")
     return out
 
 

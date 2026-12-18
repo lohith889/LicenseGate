@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from datetime import date as CalendarDate
 from typing import Any
@@ -133,7 +135,14 @@ class Ask(BaseModel):
 
 def create_app(gate: GateClient, *, mail_from: str = "TableTonight <onboarding@resend.dev>",
                ai_model: str = "openai/gpt-oss-120b") -> FastAPI:
-    app = FastAPI(title="TableTonight")
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            gate.close()
+
+    app = FastAPI(title="TableTonight", lifespan=lifespan)
     reservations: list[dict[str, Any]] = []
 
     @app.get("/healthz")

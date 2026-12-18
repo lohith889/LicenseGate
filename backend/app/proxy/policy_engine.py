@@ -97,10 +97,12 @@ def compute_metrics(policy: LicensePolicy, state: MeterState) -> dict[str, float
 
 def _scope_matches(rule: Rule, ctx: RequestCtx) -> bool:
     envs, priorities = rule.params.get("envs"), rule.params.get("priorities")
-    if envs is None and priorities is None:
+    services = rule.params.get("services") if rule.action == "shed" else None
+    if envs is None and priorities is None and services is None:
         matched = True
     else:
-        matched = ctx.env in (envs or ()) or ctx.priority in (priorities or ())
+        matched = (ctx.env in (envs or ()) or ctx.priority in (priorities or ())
+                   or ctx.service in (services or ()))
     if rule.action in ("shed", "throttle") and ctx.priority == "critical":
         return False  # critical traffic is shed last, never by a threshold rule
     return matched

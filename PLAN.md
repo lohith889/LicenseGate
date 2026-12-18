@@ -508,6 +508,10 @@ belong to the later hardening milestone. See [M1 corpus and limits](docs/evidenc
 
 ### Phase 6: Production reference application and real-vendor onboarding
 
+The optional `shed` parameter `services` accepts a nonempty list of service names. A matching service, environment or priority selects the request. Critical traffic stays exempt. For example, combine `services: ["partner-widget"]` with `priorities: ["batch"]` to preserve other standard traffic. Invalid service lists produce LG-E110.
+
+With TT_CLIENT_CERT_DIR set, TableTonight uses separate TLS clients for search, planning, notifications and concierge. Events and holidays use search-service. Walking times use planner-service. See [local mTLS setup](README.md#mtls-for-services).
+
 For a selected date, search-service requests Calendarific national holidays for the geocoded country. The optional holidays section excludes local observances. Invalid dates return HTTP 422 before vendor calls. See [holiday setup](README.md#optional-holidays). The [API documentation](https://calendarific.com/api-documentation) supports day, month and national filters on the free tier. [Pricing](https://calendarific.com/pricing) lists 500 monthly calls and required attribution.
 
 TableTonight uses the geocoded search location as the walking origin. The planner sends one POST to FreeRoute `/v1/matrix/foot-walking` with up to ten restaurants. Its response must contain an N×N duration matrix. See [route response and setup](README.md#optional-events-and-walking-times).

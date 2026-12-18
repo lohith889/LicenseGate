@@ -7,9 +7,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from datetime import date as CalendarDate
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from apps.tabletonight.gate import GateClient, GateResult
@@ -144,6 +146,10 @@ def create_app(gate: GateClient, *, mail_from: str = "TableTonight <onboarding@r
 
     app = FastAPI(title="TableTonight", lifespan=lifespan)
     reservations: list[dict[str, Any]] = []
+
+    @app.get("/", response_class=FileResponse)
+    def home() -> FileResponse:
+        return FileResponse(Path(__file__).parent / "static" / "index.html")
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TableTonight NYC</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #faf7f2; color: #222; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px; }
+  h1 { margin: 0 0 8px; } section { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin: 16px 0; }
+  label { display: block; margin: 8px 0 2px; } input, button { font: inherit; padding: 6px 10px; }
+  .status { font-size: 14px; color: #555; } .error { color: #a40000; }
+  ul { padding-left: 20px; } footer { font-size: 13px; color: #555; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TableTonight NYC</h1>
+  <p>Plan an evening: restaurants, weather, events and walking times, each from a real vendor through LicenseGate.</p>
+  <form id="plan-form">
+    <label for="city">City</label>
+    <input id="city" name="city" value="New York City" maxlength="80">
+    <button type="submit" id="plan-btn">Plan my evening</button>
+  </form>
+  <p id="plan-status" class="status" role="status"></p>
+  <section id="weather-box"><h2>Weather</h2><p id="weather">Not loaded.</p></section>
+  <section id="restaurants-box"><h2>Restaurants</h2><ul id="restaurants"></ul></section>
+  <section id="events-box"><h2>Events</h2><ul id="events"></ul></section>
+  <section id="reserve-box">
+    <h2>Reserve a table</h2>
+    <form id="reserve-form">
+      <label for="r-name">Name</label><input id="r-name" required maxlength="80">
+      <label for="r-email">Email</label><input id="r-email" type="email" required maxlength="254">
+      <label for="r-restaurant">Restaurant</label><input id="r-restaurant" required maxlength="120">
+      <label for="r-party">Party size</label><input id="r-party" type="number" min="1" max="20" value="2" required>
+      <label for="r-time">Time</label><input id="r-time" value="19:00" required maxlength="40">
+      <button type="submit" id="reserve-btn">Reserve</button>
+    </form>
+    <p id="reserve-status" class="status" role="status"></p>
+  </section>
+  <footer id="attribution" aria-label="Data attribution"></footer>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const fill = (list, items, text) => {
+    list.replaceChildren(...items.map((i) => { const li = document.createElement("li"); li.textContent = text(i); return li; }));
+  };
+  $("plan-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("plan-status").textContent = "Loading...";
+    $("plan-status").className = "status";
+    const r = await fetch("/api/plan?city=" + encodeURIComponent($("city").value));
+    if (!r.ok) { $("plan-status").textContent = "Could not load the plan (HTTP " + r.status + ")."; $("plan-status").className = "status error"; return; }
+    const d = await r.json();
+    const state = ["location", "restaurants", "weather", "events", "route"].map((k) => k + ": " + (d[k] ? d[k].status : "n/a"));
+    $("plan-status").textContent = state.join(" | ");
+    if (d.weather && d.weather.status === "ok") {
+      const w = d.weather.data;
+      $("weather").textContent = Math.round(w.main.temp) + " C, " + (w.weather[0] ? w.weather[0].description : "");
+    } else { $("weather").textContent = "Weather unavailable."; }
+    const walk = (d.route && d.route.status === "ok") ? d.route.data.walking_seconds : [];
+    const rest = (d.restaurants && d.restaurants.status === "ok") ? d.restaurants.data : [];
+    fill($("restaurants"), rest.map((p, i) => [p, walk[i]]), ([p, s]) =>
+      (p.name || "Unnamed") + (s ? " (" + Math.round(s / 60) + " min walk)" : ""));
+    const ev2 = (d.events && d.events.status === "ok") ? d.events.data.events.slice(0, 10) : [];
+    fill($("events"), ev2, (e) => e.name + (e.venue && e.venue.name ? " at " + e.venue.name : ""));
+    $("attribution").textContent = (d.attribution || []).join("  |  ");
+  });
+  $("reserve-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const body = { name: $("r-name").value, email: $("r-email").value, restaurant: $("r-restaurant").value,
+                   party: Number($("r-party").value), time: $("r-time").value };
+    $("reserve-status").textContent = "Sending...";
+    const r = await fetch("/api/reserve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json();
+    $("reserve-status").textContent = r.ok && d.confirmation && d.confirmation.status === "ok"
+      ? "Reservation " + d.id + " requested. A confirmation email was sent."
+      : "Reservation saved, but the confirmation email was not sent.";
+  });
+</script>
+</body>
+</html>

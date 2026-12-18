@@ -439,9 +439,13 @@ Measured against the PLAN.md Phase 6 acceptance list:
 1. Reconciliation of the planted script's unexplained usage against vendor-reported usage (needs real out-of-band calls and vendor usage data; not done).
 2. Per-service totals reconciled to vendor-reported usage within a stated tolerance (not done).
 3. Live Resend deferral (blocked, see above).
-4. Playwright journey of TableTonight (not done).
+4. Playwright journey of TableTonight: done for plan and form validation (see below); the reserve-and-email step is not driven by the browser test.
 5. Backups, metrics, alerts and a runbook (not done).
 6. Tickets.dev quotas and Groq plan limits still unverified.
+
+### TableTonight page and Playwright journey (2026-12-18)
+
+TableTonight was API-only. Added a single static page (`apps/tabletonight/static/index.html`, served at `/`): plan form, weather, restaurants with walking minutes, events, a reservation form and an attribution footer. All vendor text is written with `textContent`. `tests/browser/test_tabletonight_browser.py` (real Chrome): (1) the page renders a stubbed plan and shows a vendor name containing markup as text, with no script run; (2) the reservation form blocks a bad email without calling `/api/reserve`; (3) a live test loads a real plan from the running stack and checks location and restaurants are `ok`, a restaurant is listed and attribution is shown. The live test is marked `network` and skipped when TableTonight is not running; it never submits the reservation form, so no email is sent. All 3 passed. The page was not checked for accessibility, mobile layout or the full reserve-and-email path in the browser.
 
 ## Phase 4 verification follow-up
 

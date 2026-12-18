@@ -366,6 +366,10 @@ Reviewed the other agent's uncommitted work against the repository, not its summ
 
 Added `tests/integration/test_resend_groq_thresholds.py`: Resend critical traffic is deferred, not blocked (double only); a live Groq check shows the model downgraded at the 50% rule using two real requests. A first draft of the Groq test failed because its budget was exceeded by one call; that exposed the rule order (at 100% `on_limit` decides, not the downgrade rule), recorded in [phase3_enforcement.md](docs/evidence/phase3_enforcement.md). Details and the open items (live Resend deferral, PII decision for Resend, Geoapify v4 activation, the unreviewed Ticketmaster v1 still active) are in the Phase 6 notes above.
 
+### Geoapify v4 activated (2026-12-18)
+
+The user left the choice to me. Geoapify v4 (#7) is now active in observe mode, replacing v3 (#4). Its only difference from v3 is the pinned catalog digest (`catalog_sha256`); every other field is identical, and v4 was the version reviewed against both Geoapify documents. A live TableTonight plan afterwards returned location, restaurants, weather, events and routes all `ok`. Activation recorded as `console-admin`. The earlier note that "v4 is live" is now true.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

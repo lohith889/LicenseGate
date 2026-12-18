@@ -52,8 +52,8 @@ ignore = ["S101"]  # assert is fine in tests
 
 [tool.mypy]
 python_version = "3.11"
-mypy_path = "backend"
-packages = ["app"]
+mypy_path = "backend:."
+packages = ["app", "apps"]
 ignore_missing_imports = true
 warn_unused_ignores = true
 

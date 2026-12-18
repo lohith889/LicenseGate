@@ -1,0 +1,120 @@
+"""TableTonight through a real gate in the test process.
+
+Vendors are answered by a test-only router (tests/doubles style). The JSON bodies are shape
+fixtures of the vendors' documented formats, used only to test wiring: every call must carry a
+virtual key, never a vendor key, and one vendor failing must not hide the others.
+"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from apps.tabletonight.app import create_app as create_tt
+from apps.tabletonight.app import scrub
+from apps.tabletonight.gate import GateClient
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from tests.conftest import double_factory
+
+SHAPES: dict[str, Any] = {
+    "api.geoapify.com": lambda r: {"features": [{"properties": (
+        {"lat": 40.7, "lon": -74.0, "formatted": "New York"} if "geocode" in r.url.path
+        else {"name": "Cafe", "address_line2": "1 Main St"})}]},
+    "api.openweathermap.org": lambda r: {"main": {"temp": 20.0}},
+    "api.frankfurter.dev": lambda r: {"base": "USD", "rates": {"EUR": 0.9}},
+    "app.ticketmaster.com": lambda r: {"_embedded": {"events": []}},
+    "api.resend.com": lambda r: {"id": "email-1"},
+    "api.groq.com": lambda r: {"choices": [{"message": {"content": "Go to the park."}}]},
+}
+VENDORS = {"geoapify": "https://api.geoapify.com", "openweather": "https://api.openweathermap.org",
+           "frankfurter": "https://api.frankfurter.dev", "resend": "https://api.resend.com",
+           "groq": "https://api.groq.com", "ticketmaster": "https://app.ticketmaster.com"}
+
+
+@pytest.fixture
+def stack(settings: Any, admin: dict[str, str]) -> Any:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        shape = SHAPES.get(request.url.host)
+        if shape is None:
+            return httpx.Response(404)
+        return httpx.Response(200, json=shape(request))
+
+    gate = create_app(settings, client_factory=double_factory(
+        SimpleNamespace(transport=httpx.MockTransport(handler))))  # type: ignore[arg-type]
+    with TestClient(gate, base_url="https://gate.lg.localhost") as gc:
+        for slug, base in VENDORS.items():
+            gc.post("/api/vendors", headers=admin, json={
+                "slug": slug, "base_url": base, "auth_style": "header", "auth_name": "x-vendor",
+                "api_key": f"VENDOR-SECRET-{slug}"})
+        keys = {}
+        for role, service in (("search", "search-service"), ("planner", "planner-service"),
+                              ("notify", "notify-service"), ("concierge", "concierge-service")):
+            keys[role] = gc.post("/api/keys", headers=admin, json={
+                "team": "t", "service": service, "env": "prod"}).json()["key"]
+        keys["events"] = keys["search"]  # the test gate has a Ticketmaster shape fixture
+        yield SimpleNamespace(client=gc, keys=keys, seen=seen,
+                              app=TestClient(create_tt(GateClient("https://x", keys,
+                                                                  http_client=gc))))
+
+
+def test_plan_goes_through_the_gate_with_virtual_keys_only(stack: Any) -> None:
+    r = stack.app.get("/api/plan", params={"city": "New York City"}).json()
+    assert r["location"]["status"] == "ok"
+    assert r["restaurants"]["data"][0]["name"] == "Cafe"
+    assert r["weather"]["data"]["main"]["temp"] == 20.0
+    assert r["events"]["status"] == "ok"  # the double answers; a real key is not needed here
+    assert "Geoapify" in r["attribution"][0]
+    sent = {req.url.host for req in stack.seen}
+    assert {"api.geoapify.com", "api.openweathermap.org"} <= sent
+    # the vendor key is injected by the gate; the app never had it
+    assert all(req.headers["x-vendor"].startswith("VENDOR-SECRET-") for req in stack.seen)
+    assert "VENDOR-SECRET" not in json.dumps(r)
+
+
+def test_a_vendor_without_a_key_is_reported_not_faked(stack: Any) -> None:
+    gate = GateClient("https://x", {"search": stack.keys["search"]}, http_client=stack.client)
+    app = TestClient(create_tt(gate))
+    r = app.get("/api/plan").json()
+    assert r["restaurants"]["status"] == "ok"
+    assert r["weather"] == {"status": "not_configured"}
+    assert r["events"] == {"status": "not_configured"} and r["route"] == {"status": "not_configured"}
+
+
+def test_one_vendor_failing_does_not_hide_the_rest(stack: Any, admin: dict[str, str]) -> None:
+    stack.client.post("/api/keys/1/revoke", headers=admin)  # the search key
+    r = stack.app.get("/api/plan").json()
+    assert r["location"] == {"status": "error", "code": "LG_KEY_REVOKED"}
+    assert r["weather"]["status"] == "skipped"
+    assert stack.app.get("/api/currency", params={"to": "EUR"}).json()["status"] == "ok"
+
+
+def test_reservation_sends_email_and_concierge_strips_personal_data(stack: Any) -> None:
+    r = stack.app.post("/api/reserve", json={
+        "name": "Ann", "email": "ann@example.com", "restaurant": "Cafe", "party": 2,
+        "time": "19:30"}).json()
+    assert r["confirmation"]["status"] == "ok"
+    mail = next(req for req in stack.seen if req.url.host == "api.resend.com")
+    assert json.loads(mail.content)["to"] == ["ann@example.com"]
+    a = stack.app.post("/api/concierge", json={
+        "message": "Dinner for me, ann@example.com, call +1 212 555 0100"}).json()
+    assert a["data"] == "Go to the park." and a["pii_removed"] is True
+    ai = next(req for req in stack.seen if req.url.host == "api.groq.com")
+    sent = ai.content.decode()
+    assert "ann@example.com" not in sent and "555" not in sent
+    assert stack.app.post("/api/reserve", json={
+        "name": "A", "email": "bad", "restaurant": "C", "party": 2, "time": "x"}
+    ).status_code == 422
+
+
+def test_scrub_and_https_only() -> None:
+    assert scrub("mail a.b@c.io now") == "mail [email] now"
+    with pytest.raises(ValueError):
+        GateClient("http://gate", {})

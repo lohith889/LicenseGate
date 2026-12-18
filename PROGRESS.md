@@ -386,6 +386,23 @@ Built: `backend/app/proxy/pii.py` (pure pattern detector for email, formatted ph
 
 Limits: it does not detect names or free text, only the three patterns; the `pii_filter` redact guard is still not built; the path is not scanned. Resend is active in **observe** mode, so TableTonight's confirmation emails are still sent and now raise `PII_TO_VENDOR` findings; switching Resend to enforce would block the reservation email feature. The running gate must be restarted to load this code. Not run live against Resend.
 
+### Tickets.dev terms checked against the vendor's pages (2026-12-18)
+
+Read https://tickets.dev/docs, /pricing, /terms-of-service and /privacy-policy (all HTTP 200). Findings versus active policy #12:
+- **Quota:** the policy has no quota, which matches the pages only partly. The events catalog is free with an API key and never spends a capture, but it has "per-minute and daily limits" whose numbers are not published. Paid captures (Starter $50/month for 1,000) are a separate meter and the app does not use them. 429 `rate_limited` carries `Retry-After`. Left unset and **still unverified**; measure or ask the vendor.
+- **Caching:** no restriction is stated; terms section 2 allows storing and reselling the data. The policy's TTL 0 and `redistribution: false` are stricter than the terms (safe, not required).
+- **Attribution:** not required; matches `require_attribution_header: false`.
+- **Personal data:** not addressed for captured listings; `pii_allowed: false` kept.
+- **Key:** required (`x-api-key`). The public key `tk_test_sandbox` returns fixtures, not live data. A live call through the gate returned 200 and 68,306 events with real-looking city values and no `tickets-sandbox` header, but the gate may not forward that header, so "our vault key is not the sandbox key" is likely but not proven; check the vault entry's source.
+- **Coverage:** `/v1/events` takes only a free-text `query` (no city parameter); only some marketplaces are mapped.
+
+### Groq and OpenWeather limits checked; OpenWeather draft #14 (2026-12-18)
+
+Sources read: https://console.groq.com/docs/rate-limits, /docs/prompt-caching, https://openweathermap.org/price, /faq, /appid.
+- **Groq `openai/gpt-oss-120b`:** the rate-limits table shows 10 requests/min, 100/day, 8K tokens/min, 200K tokens/day, matching active policy #9. The page does not say whether the table is the Free or Developer plan; confirm at https://console.groq.com/settings/limits. The "30 RPM" figure supplied by the user is not what the page shows for this model, so it was not applied. The 2-hour prompt cache is Groq's own; it does not change our cache TTL (0). The meter stays `requests`; there is no per-minute token meter, so 8K tokens/min is not enforced.
+- **OpenWeather:** the app calls `data/2.5/weather` (free plan: 60 calls/min, 1,000,000/month). Active policy #5 carried the One Call figure (1,000/day, `hard_cap: true`). Overage on the free plan is not stated as billing; the account may be suspended after a warning email. One Call bills calls over 1,000/day (default dashboard limit is 2,000; setting it to 1,000 is the only protection, unverifiable from here). Pages state no caching rule and recommend at most one call per location per 10 minutes. Attribution is mandatory (FAQ).
+- **Draft #14 (openweather v2, state draft, parent #5):** `monthly_quota` 1,000,000, `requests_per_minute` 60, `daily_quota` removed, `hard_cap` false (reviewer must confirm), cache TTL left at 0, rules and failover unchanged. Validator: no issues. **Not approved and not active**: policy #5 stays live until a human approves and activates #14. The attribution requirement is not represented in the policy (the field is a header check) and must be shown in the app UI.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

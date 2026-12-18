@@ -33,6 +33,8 @@ class Settings(BaseSettings):
 
     # When true, a vendor with no active approved policy is refused instead of passed through.
     require_policy: bool = False
+    # Services must present a client certificate whose name equals the virtual key's service.
+    mtls_required: bool = False
     # Trusted local repository aliases for admin scans. Disabled by default.
     scan_roots: dict[str, str] = {}
     reconciliation_tolerance_pct: float = Field(default=10, ge=0, le=100)

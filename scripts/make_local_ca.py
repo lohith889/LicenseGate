@@ -88,11 +88,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="deploy/ca")
     parser.add_argument("--host", action="append", dest="hosts")
+    parser.add_argument("--client", action="append", dest="clients",
+                        help="issue a client certificate for this service name (repeatable)")
     args = parser.parse_args()
     out = Path(args.out)
     ca_cert, ca_key = make_ca(out)
     for host in args.hosts or DEFAULT_HOSTS:
         print("issued", make_leaf(out, host, ca_cert, ca_key))
+    for service in args.clients or []:
+        print("issued client", make_leaf(out, service, ca_cert, ca_key, client=True))
     print("CA certificate:", out / "root-ca.pem", "(install it in the OS trust store)")
 
 

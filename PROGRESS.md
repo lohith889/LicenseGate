@@ -11,7 +11,7 @@
 | 3. Active enforcement and smart routing | **Done (with noted gaps)** | 257 passed (not network, not llm) + 9 network passed, 1 skipped (2026-12-18); ruff and mypy clean; real Open-Meteo enforcement test; see Phase 3 record |
 | 4. Scanner, reconciliation, forecasting | In progress | M4 local acceptance checks passed. M2 summary and M4 PR workflow need hosted verification |
 | 5. Console | **Done (with noted gaps)** | 650 offline tests passed (includes a real-Chrome journey over TLS); ruff and mypy clean; measured feed delay 1.4 s; see Phase 5 record |
-| 6. Reference application (TableTonight NYC) | Not started | |
+| 6. Reference application (TableTonight NYC) | In progress (platform pieces only) | mTLS service identity and the no-test-doubles CI check done; no vendor onboarding or app code yet; see Phase 6 record |
 | 7. Developer-time experience | Not started | |
 
 ## Pending verification
@@ -286,6 +286,20 @@ History now rejects incomplete hunks and extra body lines. In test_history_corpu
 4. No alert delivery (email or Slack); `alert` actions are only recorded.
 5. Lockout is per client address and in memory; behind a proxy all users would share one address.
 6. Reconciliation has only been exercised with unit-level counters, not a live vendor account.
+
+## Phase 6 record (started 2026-12-18)
+
+### Built
+- **mTLS service identity.** `scripts/run_gate.py --client-ca <root-ca.pem>` makes the listener verify client certificates during the TLS handshake (optional, so the browser console still works). With `LG_MTLS_REQUIRED=true` the proxy route needs a verified certificate whose common name equals the virtual key's service: none gives 401 `LG_MTLS_REQUIRED`, a valid certificate of another service gives 403 `LG_MTLS_IDENTITY_MISMATCH`, and a certificate from a different CA is refused at the handshake. A revoked key is still refused with the right certificate. uvicorn does not pass peer certificates to the app, so `backend/app/security/mtls.py` records the verified certificate per connection (keyed by peer address) and forgets it when the connection closes. `scripts/make_local_ca.py --client NAME` issues service certificates.
+- **Tests** (`tests/unit/test_mtls.py`, 3 tests, a real TLS listener with a throwaway CA): the three cases above, keep-alive reuse, cleanup on close.
+- **CI check for test doubles** (`scripts/check_no_doubles.py`, step in `tests.yml`, 3 tests): fails when `deploy/`, `apps/`, compose files, Dockerfiles or Caddyfiles mention `tests/doubles`, `EchoVendor`, mock vendors or traffic simulators. It currently checks 0 files because no deploy config exists yet, so it proves only the matching rules.
+- Offline pytest 656 passed (16 deselected), ruff and mypy clean (62 files).
+
+### Not done (Phase 6)
+1. **Needs facts only the team has:** real keys for Ticketmaster, Geoapify, OpenWeather (the current one returns 401), HeiGIT/OpenRouteService, Resend and Groq; the Phase 6 vendor policies still need compile, review and approval (only Ticketmaster and Geoapify PDFs were compared); hosting and whether to run Caddy natively on this machine (Docker is not installed).
+2. mTLS is exercised with a test listener only. The mTLS client path is not used by any real service yet, and certificate revocation is by key revocation (no CRL or OCSP).
+3. The TableTonight application and its services, real weather adapters (OpenWeather, Open-Meteo), internal allowances, the planted legacy script, Playwright journeys of the app, backups, metrics and alerts, the runbook: not started.
+4. Phase 3 and 5 gaps that belong to this phase remain (per-service allowances, alert delivery, PostgreSQL and Redis).
 
 ## Next step (Phase 4)
 

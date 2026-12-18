@@ -507,7 +507,7 @@ belong to the later hardening milestone. See [M1 corpus and limits](docs/evidenc
 - Every feed event matches its `usage_events` row; revoking a key stops that service's next call; role checks are enforced by the API, not only hidden in the UI; no raw vendor or virtual key appears anywhere in the console.
 
 ### Phase 6: Production reference application and real-vendor onboarding
-**Build:** TableTonight (Section 6) and all services; onboard the nine vendors by feeding each real public terms/pricing page to the compiler and approving through Policy Review; register real keys; issue virtual keys per service/environment; mTLS between services and the proxy; internal allowances below real quotas; OpenWeather to Open-Meteo failover with adapter; legacy script with a `.env` key planted for the scanner and reconciliation; Playwright journeys; backups, metrics, alerts, runbook.
+**Build:** TableTonight (Section 6) and all services (mTLS is enforced by `LG_MTLS_REQUIRED` with `run_gate.py --client-ca`: the certificate common name must equal the key's service); onboard the nine vendors by feeding each real public terms/pricing page to the compiler and approving through Policy Review; register real keys; issue virtual keys per service/environment; mTLS between services and the proxy; internal allowances below real quotas; OpenWeather to Open-Meteo failover with adapter; legacy script with a `.env` key planted for the scanner and reconciliation; Playwright journeys; backups, metrics, alerts, runbook.
 
 **Acceptance**
 - All nine vendors answer with real responses; CI fails if the deploy config references any test double.

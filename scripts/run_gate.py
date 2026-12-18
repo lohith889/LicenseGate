@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import os
+import ssl
 import sys
 from pathlib import Path
 
@@ -51,6 +52,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8443)
     parser.add_argument("--cert")
     parser.add_argument("--key")
+    parser.add_argument("--client-ca", help="local CA certificate; enables mTLS for services")
     args = parser.parse_args()
     dev_mode = os.environ.get("LG_DEV_MODE", "").lower() in ("1", "true", "yes")
     try:
@@ -59,8 +61,19 @@ def main() -> None:
         sys.exit(f"run_gate: {exc}")
     if not tls:
         print("run_gate: DEV MODE, plain HTTP on loopback only", file=sys.stderr)
+    mtls_required = os.environ.get("LG_MTLS_REQUIRED", "").lower() in ("1", "true", "yes")
+    if mtls_required and not (tls and args.client_ca):
+        sys.exit("run_gate: LG_MTLS_REQUIRED needs TLS and --client-ca")
+    extra: dict[str, object] = {}
+    if args.client_ca:
+        from app.security.mtls import MTLSProtocol
+        # Optional at the handshake so the browser console still works; the proxy route
+        # refuses callers without a valid certificate when LG_MTLS_REQUIRED is set.
+        extra = {"ssl_ca_certs": args.client_ca, "ssl_cert_reqs": ssl.CERT_OPTIONAL,
+                 "http": MTLSProtocol}
     uvicorn.run("app.main:create_app", factory=True, host=args.host, port=args.port,
-                ssl_certfile=args.cert if tls else None, ssl_keyfile=args.key if tls else None)
+                ssl_certfile=args.cert if tls else None, ssl_keyfile=args.key if tls else None,
+                **extra)
 
 
 if __name__ == "__main__":

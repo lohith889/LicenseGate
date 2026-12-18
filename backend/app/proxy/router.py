@@ -33,6 +33,7 @@ from app.proxy.core import (
     identify,
 )
 from app.security.http_client import PinMismatchError, is_tls_failure
+from app.security.mtls import require_service_identity
 from app.security.redaction import REDACTOR
 from app.state import LGState
 
@@ -95,6 +96,8 @@ async def proxy(vendor: str, path: str, request: Request) -> Response:
     try:
         ident, rec, vendors, lookup_policy = await run_in_threadpool(
             identify, st, request.headers.get("x-lg-key"), vendor)
+        if st.settings.mtls_required:
+            require_service_identity(request, ident.service)
         build_upstream_url(rec.base_url, path)  # reject a bad path before reading the body
         body = await _read_body(request, st.settings.max_request_body_bytes)
         inbound = Inbound(

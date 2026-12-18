@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from apps.tabletonight.gate import GateClient, GateResult
@@ -152,6 +153,7 @@ def create_app(gate: GateClient, *, mail_from: str = "TableTonight <onboarding@r
             gate.close()
 
     app = FastAPI(title="TableTonight", lifespan=lifespan)
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     reservations: list[dict[str, Any]] = []
 
     @app.get("/", response_class=FileResponse)
@@ -248,5 +250,31 @@ def create_app(gate: GateClient, *, mail_from: str = "TableTonight <onboarding@r
                 {"role": "user", "content": message}]})
         return {"pii_removed": message != body.message,
                 **section(result, lambda d: d["choices"][0]["message"]["content"])}
+
+    @app.post("/api/peak-search")
+    def peak_search() -> dict[str, Any]:
+        """Fire 4 real TableTonight service calls through the LicenseGate proxy."""
+        if not gate.configured("search"):
+            return {"status": "not_configured"}
+        calls = [
+            ("analytics-batch", "batch", "GET", "v2/trends", None),
+            ("partner-widget", "widget", "GET", "v2/widget/venues", None),
+            ("search-service", "search", "GET", "v2/venues", {"q": "nyc-jazz"}),
+            ("booking-service", "booking", "POST", "v2/holds", None),
+        ]
+        results = []
+        venues: list[str] = []
+        for service, role, method, path, params in calls:
+            res = gate.call(role, "venue-burst", path, method=method, params=params)
+            if res.ok and isinstance(res.data, dict) and isinstance(res.data.get("venues"), list):
+                venues = [v.get("name", "") for v in res.data["venues"] if isinstance(v, dict)]
+            results.append({
+                "service": service,
+                "status": res.status,
+                "ok": res.ok,
+                "cache": res.cache,
+                "code": res.code,
+            })
+        return {"status": "ok", "venues": venues, "calls": results}
 
     return app

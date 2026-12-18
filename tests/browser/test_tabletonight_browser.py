@@ -37,8 +37,43 @@ PLAN = {
 }
 
 
+def test_evening_tools() -> None:
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome")
+        page = _open(browser, [])
+        page.set_viewport_size({"width": 375, "height": 850})
+        responses = {
+            "plan": {**PLAN, "holidays": {"status": "ok", "data": {"names": ["Test holiday"]}}},
+            "currency": {"status": "ok", "data": {"rates": {"EUR": 0.9}, "date": "2026-12-25"}},
+            "concierge": {"status": "ok", "data": "Dinner then jazz", "pii_removed": True},
+            "peak-search": {"status": "ok", "calls": [{"ok": True, "status": 200}],
+                            "venues": ["Test hall"]},
+        }
+        page.route("http://tt.test/api/**", lambda r: r.fulfill(
+            json=responses[r.request.url.split("?")[0].split("/")[-1]]))
+        page.fill("#day", "2026-12-25")
+        page.click("#plan-btn")
+        page.get_by_text("Test holiday", exact=False).wait_for()
+        page.click("#fx button")
+        page.get_by_text("45.00 EUR", exact=False).wait_for()
+        page.fill("#question", "An evening out")
+        page.click("#ask button")
+        page.get_by_text("Dinner then jazz", exact=False).wait_for()
+        page.click("#peak-search-btn")
+        page.get_by_text("Test hall", exact=False).wait_for()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        browser.close()
+
+
+def _assets(page: Any) -> None:
+    files = {f"http://tt.test/static/{p.relative_to(PAGE.parent).as_posix()}": p
+             for p in PAGE.parent.rglob("*") if p.is_file()}
+    page.route("http://tt.test/static/**", lambda r: r.fulfill(path=files[r.request.url]))
+
+
 def _open(browser: Any, calls: list[str]) -> Any:
     page = browser.new_page()
+    _assets(page)
     page.route("http://tt.test/", lambda r: r.fulfill(
         status=200, content_type="text/html", body=PAGE.read_text(encoding="utf-8")))
 
@@ -68,6 +103,16 @@ def test_page_renders_plan_and_escapes_vendor_text() -> None:
         footer = page.inner_text("#attribution")
         assert "OpenWeather" in footer and "Geoapify" in footer
         assert calls and "city=Testville" in calls[0]
+        page.evaluate("document.fonts.ready")
+        assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(247, 245, 240)"
+        assert page.evaluate("document.querySelector('figure img').src.startsWith('data:')")
+        assert page.evaluate("document.querySelector('figure img').naturalWidth > 0")
+        for width in (1440, 820, 360):
+            page.set_viewport_size({"width": width, "height": 900})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#restaurants button").first.click()
+        assert page.input_value("#r-restaurant") == "Cafe One"
+        assert len(calls) == 1
         browser.close()
 
 
@@ -91,6 +136,7 @@ def test_reservation_form_submits_and_renders_status_without_sending_email() -> 
         captured: list[dict[str, Any]] = []
         reply: dict[str, Any] = {"id": 42, "confirmation": {"status": "ok", "data": {"id": "stub"}}}
         page = browser.new_page()
+        _assets(page)
         page.route("http://tt.test/", lambda r: r.fulfill(
             status=200, content_type="text/html", body=PAGE.read_text(encoding="utf-8")))
 

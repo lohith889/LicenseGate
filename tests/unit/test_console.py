@@ -41,6 +41,7 @@ def test_feed_keys_and_revoke(client_with_double, settings, register, issue_key)
     assert c.post(base + f"keys/{issued['id']}/revoke").status_code == 403
     events = c.get(base + "feed").json()["events"]
     assert len(events) == 3 and events[0]["vendor"] == "geo"
+    assert all("key_id" not in event and "key_tag" not in event for event in events)
     # feed rows are exactly the usage_events rows
     stored = {e["id"]: e for e in c.get("/api/usage", headers={
         "authorization": f"Bearer {settings.admin_token.get_secret_value()}"}).json()}
@@ -52,6 +53,11 @@ def test_feed_keys_and_revoke(client_with_double, settings, register, issue_key)
     c.post(base + "logout")
     c.post(base + "login", json={"token": reviewer})
     assert c.get(base + "keys").status_code == 200
+    feed = c.get(base + "feed")
+    assert {event["key_id"] for event in feed.json()["events"]} == {issued["id"]}
+    assert raw not in feed.text
+    tags = {event["key_tag"] for event in feed.json()["events"]}
+    assert len(tags) == 1 and len(tags.pop()) == 8
     assert c.post(base + f"keys/{issued['id']}/revoke").status_code == 403
 
     c.post(base + "logout")

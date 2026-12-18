@@ -1,6 +1,16 @@
 {
   "name": "licensegate-console",
   "private": true,
-  "scripts": {"build": "vite build --base=/console/"},
-  "dependencies": {"react": "19.2.4", "react-dom": "19.2.4", "vite": "^7.3.0"}
+  "scripts": {
+    "build": "vite build --base=/console/"
+  },
+  "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/outfit": "^5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "vite": "^7.3.0"
+  }
 }

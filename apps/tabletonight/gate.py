@@ -28,7 +28,8 @@ class GateResult:
 SERVICES = {"search": "search-service", "events": "search-service",
             "holidays": "search-service", "planner": "planner-service",
             "route": "planner-service", "notify": "notify-service",
-            "concierge": "concierge-service"}
+            "concierge": "concierge-service", "batch": "analytics-batch",
+            "widget": "partner-widget", "booking": "booking-service"}
 
 
 class GateClient:

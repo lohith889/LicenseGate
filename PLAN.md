@@ -548,6 +548,15 @@ Use a local target of under 1 second per in-process host-mode scan of `apps/tabl
 
 ## 8. Demo scripts
 
+### Show the proxy and virtual keys first
+
+In **Proxy flow**, select **Focus API** to hold one vendor on screen. Each branch pairs a virtual key with its observed team, service and environment. Read from API to teams to explain sharing. Replay moves from the caller toward the API. Use Frankfurter for a real example when multiple keys appear in the recent window, or choose the labeled venue demo. One key can appear under several APIs.
+
+1. Sign in as reviewer or admin. Open **Proxy flow** beside TableTonight. Expand **TableTonight service and key assignments**. The app receives service credentials at setup. Vendor secrets remain in LicenseGate. A virtual key identifies a caller and does not split or copy a vendor secret.
+2. Run one dated NYC plan in TableTonight. Watch the recorded requests arrive. Use the service and key selector to isolate search or planner traffic. Compare the Geoapify calls with events and holidays using separate keys. A planner key can serve both weather and currency. Run a currency conversion to show that reuse.
+3. Select a service key or API in the graph to hold its latest matching request. Compare its ID in **Manage virtual keys**. The eight-character display fingerprint is derived from the stored key hash. Use **Older**, **Newer** and **Replay path** to inspect recorded traffic locally. Only a recorded forwarded outcome animates past the proxy. Use **Follow latest** to resume. Keep real application keys intact during the walkthrough.
+4. Explain that the chart groups the last 200 recorded proxy events by requested vendor after filtering. Cache hits and refusals count as requests. This is neither a count of upstream calls nor a list of access permissions. The console polls every second. The feed includes numeric key IDs for reviewers and admins only. A missing ID means the request could not be attributed to a key.
+
 ### Demo execution policy
 
 Updated to reflect the user's demo instructions. Keep every configured real
@@ -568,6 +577,16 @@ doubles only inside automated tests, so run these demonstrations through the
 existing tests under tests/ and label the results simulated. A standalone
 mock service would require a separate implementation change and is deferred.
 Test doubles must never replace the real vendors in the running application.
+
+*User-approved demo carve-out (2026-12-19):* TableTonight includes an optional
+**Peak Night Sweep (Deep Venue Search)** panel forwarding to `TT_PEAK_SWEEP_URL`
+(unset by default, returning `not_configured`). When started explicitly for a
+demo (`python -m tests.doubles.peak_rush` on `127.0.0.1:8899`), that separate
+service runs LicenseGate's real proxy and `decide()` engine inside a throwaway
+SQLite database backed by `EchoVendor` to demonstrate 80% cache+alert, 95%
+service shedding, and 100% live `on_limit` switches without touching any real
+vendor, key, or quota. `apps/tabletonight/` never imports or references
+`tests/doubles/`.
 
 Proceed in this order.
 

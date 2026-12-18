@@ -120,15 +120,19 @@ def install_console(app: FastAPI) -> None:
              role: str = Depends(at_least("viewer"))) -> dict[str, Any]:
         """Usage events newer than ``after``, oldest first; the client polls with the last id."""
         limit = max(1, min(limit, 500))
+        show_key_id = role in ("admin", "reviewer")
         with request.app.state.lg.sessions() as db:
             rows = db.execute(
-                select(UsageEvent, Vendor.slug, VirtualKey.prefix)
+                select(UsageEvent, Vendor.slug, VirtualKey.prefix, VirtualKey.key_hash)
                 .outerjoin(Vendor, UsageEvent.vendor_id == Vendor.id)
                 .outerjoin(VirtualKey, UsageEvent.virtual_key_id == VirtualKey.id)
                 .where(UsageEvent.id > max(after, 0)).order_by(UsageEvent.id).limit(limit)).all()
             return {"events": [{**{c: getattr(e, c) for c in FEED_FIELDS},
-                                "vendor": slug, "key_prefix": prefix}
-                               for e, slug, prefix in rows]}
+                                "vendor": slug, "key_prefix": prefix,
+                                **({"key_id": e.virtual_key_id,
+                                    "key_tag": sha256(("flow:" + digest).encode()).hexdigest()[:8]
+                                    if digest else None} if show_key_id else {})}
+                               for e, slug, prefix, digest in rows]}
 
     @router.get("/keys")
     def keys(request: Request, role: str = Depends(at_least("reviewer"))) -> list[dict[str, Any]]:

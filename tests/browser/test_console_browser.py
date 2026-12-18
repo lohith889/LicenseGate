@@ -120,6 +120,7 @@ def test_console_in_chrome(gate: dict[str, Any]) -> None:
             page.get_by_role("button", name="Continue").click()
             expect(page.get_by_role("heading", name="Quota outlook")).to_be_visible()
             assert page.get_by_role("button", name="Keys").count() == 0
+            assert page.get_by_role("button", name="Proxy flow").count() == 0
             page.get_by_role("button", name="Traffic").click()
             expect(page.get_by_text("/x").first).to_be_visible()
             assert page.locator("tbody tr").count() == 12
@@ -171,6 +172,56 @@ def test_console_in_chrome(gate: dict[str, Any]) -> None:
             page.get_by_role("button", name="Overview").click()
             page.get_by_role("button", name="Verify audit chains").click()
             expect(page.get_by_text("Verified").first).to_be_visible()
+            page.evaluate("document.fonts.ready")
+            tabs = page.locator(".sidebar nav button")
+            assert tabs.count() >= 6
+            for width in (360, 820, 1440):
+                page.set_viewport_size({"width": width, "height": 900})
+                for tab in tabs.all():
+                    tab.click()
+                    name = tab.inner_text()
+                    expect(tab).to_have_class("on")
+                    assert tab.evaluate("el => el.offsetHeight <= 60"), (name, width)
+                    if name == "Overview":
+                        page.get_by_label("Group stats").select_option("vendors")
+                        expect(page.locator(".gbar-track").first).to_be_visible()
+                        page.get_by_label("Group stats").select_option("services")
+                        for view in ("Meters", "Reconciliation", "Forecast & Savings"):
+                            page.get_by_role("button", name=view, exact=True).click()
+                    if name == "Proxy flow":
+                        selector = page.get_by_label("Filter by virtual key")
+                        selector.select_option(index=1)
+                        expect(page.locator(".proxy-path")).to_contain_text("Key #")
+                        expect(page.locator(".route-map")).to_have_count(2)
+                        expect(page.locator(".route-map:not(.network) .out .route-node")).to_have_count(1)
+                        page.locator(".network .out .route-node").first.click()
+                        page.get_by_role("button", name="Replay network path").click()
+                        page.get_by_text("Follow latest across all APIs").click()
+                        expect(page.locator(".route-key").first).to_contain_text("••••")
+                        page.locator(".route-team").first.click()
+                        expect(page.locator(".route-map path.selected").first).to_be_attached()
+                        page.get_by_role("button", name="Replay path").click()
+                        page.get_by_role("button", name="Follow latest").click()
+                        selector.select_option("all")
+                        page.locator("summary").click()
+                        expect(page.get_by_text("TT_KEY_ROUTE")).to_be_visible()
+                    if name == "Traffic":
+                        for mode in ("Latency", "Volume"):
+                            page.get_by_role("button", name=mode, exact=True).click()
+                            chart = page.locator(".chart-svg")
+                            expect(chart).to_be_visible()
+                            page.wait_for_function("""() => {
+                                const svg = document.querySelector('.chart-svg')
+                                return Math.abs(svg.viewBox.baseVal.width - svg.clientWidth) < 2
+                            }""", timeout=3000)
+                            assert chart.evaluate("""svg => [...svg.querySelectorAll('text')].every(t => {
+                                const b = t.getBBox()
+                                return b.x >= -1 && b.x + b.width <= svg.viewBox.baseVal.width + 1
+                            })"""), (name, mode, width)
+                            chart.locator("circle").last.hover(force=True)
+                            expect(page.locator(".chart-tip")).to_be_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (name, width)
+                    assert not page.locator("svg path[d*='NaN'], svg [cx='NaN']").count()
         except Exception:
             page.screenshot(path=str(gate["shots"] / "failure.png"))
             print("screenshots in", gate["shots"])

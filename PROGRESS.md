@@ -11,7 +11,7 @@
 | 3. Active enforcement and smart routing | **Done (with noted gaps)** | 257 passed (not network, not llm) + 9 network passed, 1 skipped (2026-12-18); ruff and mypy clean; real Open-Meteo enforcement test; see Phase 3 record |
 | 4. Scanner, reconciliation, forecasting | In progress | M4 local acceptance checks passed. M2 summary and M4 PR workflow need hosted verification |
 | 5. Console | **Done (with noted gaps)** | 650 offline tests passed (includes a real-Chrome journey over TLS); ruff and mypy clean; measured feed delay 1.4 s; see Phase 5 record |
-| 6. Reference application (TableTonight NYC) | In progress | Live plan, Resend and currency lookup succeeded. FreeRoute #11 and Tickets.dev #12 active in observe mode. |
+| 6. Reference application (TableTonight NYC) | In progress | Live plan, currency, Resend demo send (delivered to the user's inbox, 2026-12-18), OpenWeather #14 and FreeRoute/Tickets.dev active in observe mode. Open: live Resend deferral (needs enforce mode and a decision on pii_allowed or a non-personal recipient), Tickets.dev terms unverified, Groq account limits to confirm. |
 | 7. Developer-time experience | Not started | |
 
 ## Pending verification

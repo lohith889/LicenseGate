@@ -22,18 +22,23 @@ from app.main import create_app
 from tests.conftest import double_factory
 
 SHAPES: dict[str, Any] = {
+    "calendarific.com": lambda r: {"response": {"holidays": [
+        {"name": "Example holiday", "date": {"iso": "2026-07-04"}}]}},
     "api.geoapify.com": lambda r: {"features": [{"properties": (
-        {"lat": 40.7, "lon": -74.0, "formatted": "New York"} if "geocode" in r.url.path
-        else {"name": "Cafe", "address_line2": "1 Main St"})}]},
+        {"lat": 40.7, "lon": -74.0, "country_code": "us"} if "geocode" in r.url.path
+        else {"name": "Cafe", "lat": 40.71, "lon": -74.01, "address_line2": "1 Main St"})}]},
+    "api.maps.freeroute.org": lambda r: {"durations": [[0, 125.5], [125.5, 0]]},
     "api.openweathermap.org": lambda r: {"main": {"temp": 20.0}},
     "api.frankfurter.dev": lambda r: {"base": "USD", "rates": {"EUR": 0.9}},
-    "app.ticketmaster.com": lambda r: {"_embedded": {"events": []}},
+    "api.tickets.dev": lambda r: {"events": []},
     "api.resend.com": lambda r: {"id": "email-1"},
     "api.groq.com": lambda r: {"choices": [{"message": {"content": "Go to the park."}}]},
 }
-VENDORS = {"geoapify": "https://api.geoapify.com", "openweather": "https://api.openweathermap.org",
+VENDORS = {"freeroute": "https://api.maps.freeroute.org",
+           "calendarific": "https://calendarific.com",
+           "geoapify": "https://api.geoapify.com", "openweather": "https://api.openweathermap.org",
            "frankfurter": "https://api.frankfurter.dev", "resend": "https://api.resend.com",
-           "groq": "https://api.groq.com", "ticketmaster": "https://app.ticketmaster.com"}
+           "groq": "https://api.groq.com", "tickets-dev": "https://api.tickets.dev"}
 
 
 @pytest.fixture
@@ -59,15 +64,44 @@ def stack(settings: Any, admin: dict[str, str]) -> Any:
                               ("notify", "notify-service"), ("concierge", "concierge-service")):
             keys[role] = gc.post("/api/keys", headers=admin, json={
                 "team": "t", "service": service, "env": "prod"}).json()["key"]
-        keys["events"] = keys["search"]  # the test gate has a Ticketmaster shape fixture
+        keys["events"] = keys["search"]
+        keys["holidays"] = keys["search"]
+        keys["route"] = keys["planner"]
         yield SimpleNamespace(client=gc, keys=keys, seen=seen,
                               app=TestClient(create_tt(GateClient("https://x", keys,
                                                                   http_client=gc))))
 
 
+def test_holidays(stack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert stack.app.get("/api/plan?date=2026-02-30").status_code == 422
+    assert not stack.seen
+    plan = stack.app.get("/api/plan?date=2026-07-04").json()
+    assert plan["holidays"]["data"] == {"is_national_holiday": True, "names": ["Example holiday"]}
+    assert "Calendarific" in str(plan["attribution"])
+    req, = [r for r in stack.seen if r.url.host == "calendarific.com"]
+    assert req.url.path == "/api/v2/holidays"
+    assert dict(req.url.params) == {"country": "US", "year": "2026", "month": "7",
+                                    "day": "4", "type": "national"}
+    assert not stack.app.get("/api/plan?date=2026-07-05").json()["holidays"]["data"]["names"]
+    monkeypatch.setitem(SHAPES, "calendarific.com", lambda r: {})
+    plan = stack.app.get("/api/plan?date=2026-07-04").json()
+    assert plan["holidays"]["code"] == "INVALID_HOLIDAYS"
+    assert plan["weather"]["status"] == "ok"
+
+
 def test_plan_goes_through_the_gate_with_virtual_keys_only(stack: Any) -> None:
     r = stack.app.get("/api/plan", params={"city": "New York City"}).json()
     assert r["location"]["status"] == "ok"
+    assert r["holidays"]["status"] == "not_requested"
+    assert all(req.url.host != "calendarific.com" for req in stack.seen)
+    assert r["route"]["data"]["walking_seconds"] == [125.5]
+    events, = [req for req in stack.seen if req.url.host == "api.tickets.dev"]
+    assert events.url.path == "/v1/events"
+    assert dict(events.url.params) == {"query": "New York", "pageSize": "10"}
+    request, = [req for req in stack.seen if req.url.host == "api.maps.freeroute.org"]
+    assert request.method == "POST" and request.url.path == "/v1/matrix/foot-walking"
+    assert json.loads(request.content) == {
+        "locations": [[-74.0, 40.7], [-74.01, 40.71]], "metrics": ["duration"]}
     assert r["restaurants"]["data"][0]["name"] == "Cafe"
     assert r["weather"]["data"]["main"]["temp"] == 20.0
     assert r["events"]["status"] == "ok"  # the double answers; a real key is not needed here
@@ -79,9 +113,19 @@ def test_plan_goes_through_the_gate_with_virtual_keys_only(stack: Any) -> None:
     assert "VENDOR-SECRET" not in json.dumps(r)
 
 
+@pytest.mark.parametrize("values", [[], [[0, 1]], [[0, -1], [-1, 0]],
+                                    [[0, "bad"], ["bad", 0]], [[0, 1, 2], [1, 0, 3]]])
+def test_bad_matrix(stack: Any, monkeypatch: pytest.MonkeyPatch, values: Any) -> None:
+    monkeypatch.setitem(SHAPES, "api.maps.freeroute.org", lambda r: {"durations": values})
+    result = stack.app.get("/api/plan").json()
+    assert result["route"]["code"] == "INVALID_MATRIX"
+    assert result["restaurants"]["status"] == "ok"
+
+
 def test_a_vendor_without_a_key_is_reported_not_faked(stack: Any) -> None:
     gate = GateClient("https://x", {"search": stack.keys["search"]}, http_client=stack.client)
     app = TestClient(create_tt(gate))
+    assert app.get("/api/plan?date=2026-07-04").json()["holidays"]["status"] == "not_configured"
     r = app.get("/api/plan").json()
     assert r["restaurants"]["status"] == "ok"
     assert r["weather"] == {"status": "not_configured"}

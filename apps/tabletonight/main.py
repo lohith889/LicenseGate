@@ -4,8 +4,8 @@ TT_GATE_URL       https URL of the gate, for example https://gate.lg.localhost:8
 TT_CA_BUNDLE      local CA root (root-ca.pem) so the gate certificate is verified
 TT_CLIENT_CERT / TT_CLIENT_KEY   this service's mTLS certificate and key (optional)
 TT_KEY_SEARCH, TT_KEY_PLANNER, TT_KEY_NOTIFY, TT_KEY_CONCIERGE   virtual keys, one per service
-TT_KEY_EVENTS     virtual key for Ticketmaster calls (unset until a Ticketmaster key exists)
-TT_KEY_ROUTE      virtual key for OpenRouteService calls (unset until a key exists)
+TT_KEY_EVENTS     search-service virtual key for Tickets.dev
+TT_KEY_ROUTE      planner-service virtual key for FreeRoute
 These are LicenseGate virtual keys, never vendor keys.
 """
 
@@ -20,10 +20,13 @@ from fastapi import FastAPI
 from apps.tabletonight.app import create_app
 from apps.tabletonight.gate import GateClient
 
-ROLES = ("search", "planner", "notify", "concierge", "events", "route")
+ROLES = ("search", "planner", "notify", "concierge", "events", "route", "holidays")
 
 
 def build() -> FastAPI:
+    from dotenv import load_dotenv
+
+    load_dotenv(".env.tabletonight", interpolate=False)
     url = os.environ.get("TT_GATE_URL")
     if not url:
         sys.exit("TT_GATE_URL is required")

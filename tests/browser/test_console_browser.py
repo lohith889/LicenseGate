@@ -111,7 +111,13 @@ def test_console_in_chrome(gate: dict[str, Any]) -> None:
 
         try:
             # viewer: sees traffic, no key or review tools
-            sign_in("viewer", "vera")
+            page.goto(gate["url"] + "/console/")
+            page.get_by_label("Console token").fill(gate["tokens"]["viewer"])
+            page.get_by_label("Your name").fill("Vera Smith")
+            page.get_by_role("button", name="Continue").click()
+            expect(page.get_by_role("alert")).to_contain_text("No spaces")
+            page.get_by_label("Your name").fill(" vera-smith ")
+            page.get_by_role("button", name="Continue").click()
             expect(page.get_by_role("heading", name="Quota outlook")).to_be_visible()
             assert page.get_by_role("button", name="Keys").count() == 0
             page.get_by_role("button", name="Traffic").click()

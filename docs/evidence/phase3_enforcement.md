@@ -1,5 +1,23 @@
 # Evidence: Phase 3 enforcement (2026-12-18)
 
+## Phase 6 live weather follow-up
+
+The isolated gate test passed in 4.21 seconds with network access after a
+failed sandbox run. Run from the repository root with the configured
+`LG_TEST_OPENWEATHER_KEY` and outbound HTTPS access.
+
+```powershell
+.venv\Scripts\python -m pytest -q tests/integration/test_weather_failover.py --tb=line --show-capture=no
+```
+
+The test uses a two-request daily test budget and a 50% switch to limit
+vendor traffic. The first NYC metric temperature request returned HTTP 200
+without a failover header. The second returned HTTP 200 with
+`x-lg-failover: open-meteo`. Both bodies passed finite temperature validation
+at `main.temp`. Each vendor meter recorded one request. The elapsed time
+includes test setup and both calls. The test uses isolated policies and
+does not measure the deployed 95% threshold or service mTLS.
+
 Commands (run from the repo root, `.venv` active):
 
 ```

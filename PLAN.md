@@ -345,42 +345,42 @@ licensegate/
 
 **Goal:** run LicenseGate as a production-style system in front of a real application that uses real vendor APIs and real data. Test doubles exist only in automated tests; a CI check fails if the deploy config references one.
 
-**Decisions:** demo city is **New York City** (strong Ticketmaster and Geoapify coverage; location does not matter to the design); everything runs on **one local machine** (Windows, Docker Desktop/WSL2) with no public hosting; **no payment vendor**. Local hosting does not affect real APIs: services call vendors outbound over the internet and no vendor here needs a public address or callback. The machine must be online during the demo.
+**Decisions:** demo city is **New York City** (NYC event coverage needs verification; location does not matter to the design); everything runs on **one local machine** (Windows, Docker Desktop/WSL2) with no public hosting; **no payment vendor**. Local hosting does not affect real APIs: services call vendors outbound over the internet and no vendor here needs a public address or callback. The machine must be online during the demo.
 
 ### 6.1 The application: TableTonight NYC
-1. Pick a date: real **events** (Ticketmaster), **restaurants and cafes** (Geoapify Places), and whether it is a **holiday** (Calendarific).
-2. Per result: **weather** (OpenWeather, failover Open-Meteo), **travel time** (OpenRouteService), **prices in a visitor's currency** (Frankfurter).
-3. **Reserve a table** (stored in the app's database, no deposit) and send a **confirmation email** (Resend). Ticket purchase is a link out to Ticketmaster, as its terms require.
+1. Pick a date: real **events** (Tickets.dev), **restaurants and cafes** (Geoapify Places), and whether it is a **holiday** (Calendarific).
+2. Per result: **weather** (OpenWeather, failover Open-Meteo), **travel time** (FreeRoute), **prices in a visitor's currency** (Frankfurter).
+3. **Reserve a table** (stored in the app's database, no deposit) and send a **confirmation email** (Resend). Ticket purchase is a link out to the originating marketplace.
 4. **AI concierge** (Groq) builds an itinerary; user text passes the PII filter first.
-5. Required attributions (Ticketmaster branding, Geoapify/OpenStreetMap, Open-Meteo CC BY, Calendarific) are displayed and covered by a UI test.
+5. Required attributions (marketplace attribution where required, Geoapify/OpenStreetMap, Open-Meteo CC BY, Calendarific) are displayed and covered by a UI test.
 
 ### 6.2 Free usage at a glance
 Figures come from public sources found during research. Items marked **unverified** are re-checked on the vendor's own page during onboarding and flagged in review. Free-tier terms can change.
 
 | Vendor | Key? | Free allowance | When exceeded | Terms to respect | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Ticketmaster Discovery | Yes (free) | 5,000 calls/day, 5 req/s; paging capped (page × size under 1,000) | 429 with `Rate-Limit-*` headers; no charge | Show branding; ticket buyers go to Ticketmaster; remove event data within 24 h on request; quota increases only by review | Limits confirmed; **caching terms unverified** |
+| Tickets.dev | Yes | Event discovery is free, quota unverified | Review limits | Event metadata and source links only | Terms pending |
 | Geoapify | Yes (free) | 3,000 credits/day, 5 req/s | Refused until the daily reset | "Powered by Geoapify" and OpenStreetMap attribution | Limits confirmed; **caching terms unverified** |
 | Calendarific | Yes (free) | 500 calls/month; errors count | Refused after quota | Attribution required; single-language names | Confirmed on pricing page |
 | OpenWeather | Yes (free) | 60 calls/min, 1,000,000/month; One Call 3.0: 1,000 calls/day free | Free tiers refuse (429); One Call is pay-as-you-go beyond 1,000/day unless you set a lower cap | Attribution per terms | Consistent across sources; confirm One Call version |
 | Open-Meteo | No | About 600/min, 5,000/h, 10,000/day reported | 429 | Free tier **non-commercial**; CC BY 4.0 | **Unverified** limits |
-| OpenRouteService | Yes (free) | Directions 2,000/day, 40/min; other endpoints lower | 403 daily quota, 429 per-minute | Per terms of service | Confirmed on plans page |
-| Frankfurter | No | No stated quota | Abuse limits may apply | Free ECB-based rates | No hard figures |
+| FreeRoute | Yes | PDF and site disagree on daily limits | PDF lists 429 | Walking matrix | Verify account tier |
+| Frankfurter | No | No daily or monthly quota | Abuse rate limiting applies, threshold unspecified | Reference exchange rates | [FAQ](https://frankfurter.dev/) and [v1 endpoint](https://frankfurter.dev/v1/) checked for Phase 6 |
 | Resend | Yes (free) | 100 emails/day, 3,000/month; each recipient counts | 429 `daily_quota_exceeded`/`monthly_quota_exceeded`; **not queued** | One verified domain on free plan; unverified-domain sending is, as understood, limited to your own address (check docs) | Confirmed on docs |
 | Groq | Yes (free) | Sources disagree (about 1,000 to 14,400 requests/day by model, plus minute and token caps); read the console limits page | 429, no charge | Per terms | **Unverified**: use console values |
 
-Consequences: quotas are small, so thresholds are exercised with **internal allowances** below the real quota; Resend and Calendarific have the tightest quotas (the `defer` and long-cache examples); Open-Meteo's non-commercial terms are acceptable for a demo but must be called out; Ticketmaster's 5 req/s is the per-second limit the burst meter must respect.
+Consequences: quotas are small, so thresholds are exercised with **internal allowances** below the real quota; Resend and Calendarific have the tightest quotas (the `defer` and long-cache examples); Open-Meteo's non-commercial terms are acceptable for a demo but must be called out.
 
 ### 6.3 How each vendor is governed
 
 | Vendor | Used for | Policy archetype |
 | :--- | :--- | :--- |
-| Ticketmaster | Events | Daily meter plus burst limit; short cache TTL set in review; branding and takedown clauses as guards |
+| Tickets.dev | Events | Meter discovery requests and review reuse terms |
 | Geoapify | Geocoding, places | Hard daily cap; cache TTL set in review; attribution check |
 | Calendarific | Holidays | Small monthly meter; long cache TTL (daily data) if terms allow |
 | OpenWeather | Weather | Request meter; One Call as the cost-threshold example |
 | Open-Meteo | Weather failover | Real second vendor, response adapter required |
-| OpenRouteService | Travel time | Per-endpoint daily and per-minute meters |
+| FreeRoute | Travel time | Request meter pending quota confirmation |
 | Frankfurter | Currency | Keyless: metered and attributed only |
 | Resend | Confirmation email | `critical`, `defer` on limit, never dropped |
 | Groq | Concierge, compiler LLM | Token/spend meter, `downgrade_model`, mandatory PII filter |
@@ -390,16 +390,16 @@ Consequences: quotas are small, so thresholds are exercised with **internal allo
 | Service | Team | Vendors | Priority |
 | :--- | :--- | :--- | :--- |
 | `web-bff` | product | user-facing calls | critical |
-| `search-service` | discovery | Ticketmaster, Geoapify, Calendarific | standard |
-| `planner-service` | planning | OpenRouteService, OpenWeather, Open-Meteo, Frankfurter | standard |
+| `search-service` | discovery | Tickets.dev, Geoapify, Calendarific | standard |
+| `planner-service` | planning | FreeRoute, OpenWeather, Open-Meteo, Frankfurter | standard |
 | `booking-service` | reservations | Geoapify; calls `notify-service` | critical |
 | `notify-service` | platform | Resend | critical |
 | `concierge-service` | ai | Groq | standard |
-| `analytics-batch` | data | Ticketmaster, Geoapify (nightly refresh) | batch |
-| `partner-widget` | partnerships | Ticketmaster, Geoapify (embeddable widget) | standard |
+| `analytics-batch` | data | Tickets.dev, Geoapify (nightly refresh) | batch |
+| `partner-widget` | partnerships | Tickets.dev, Geoapify (embeddable widget) | standard |
 | staging stack | all | same vendors, separate dev-class keys | batch |
 
-Several services share Ticketmaster and Geoapify through different virtual keys, so attribution, per-key budgets and priority shedding act on real traffic.
+Several services share Tickets.dev and Geoapify through different virtual keys, so attribution, per-key budgets and priority shedding act on real traffic.
 
 ### 6.5 Local production-style deployment
 - Docker compose with hostnames `app.lg.localhost`, `gate.lg.localhost`, `console.lg.localhost` (loopback in browsers).
@@ -507,6 +507,10 @@ belong to the later hardening milestone. See [M1 corpus and limits](docs/evidenc
 - Every feed event matches its `usage_events` row; revoking a key stops that service's next call; role checks are enforced by the API, not only hidden in the UI; no raw vendor or virtual key appears anywhere in the console.
 
 ### Phase 6: Production reference application and real-vendor onboarding
+
+For a selected date, search-service requests Calendarific national holidays for the geocoded country. The optional holidays section excludes local observances. Invalid dates return HTTP 422 before vendor calls. See [holiday setup](README.md#optional-holidays). The [API documentation](https://calendarific.com/api-documentation) supports day, month and national filters on the free tier. [Pricing](https://calendarific.com/pricing) lists 500 monthly calls and required attribution.
+
+TableTonight uses the geocoded search location as the walking origin. The planner sends one POST to FreeRoute `/v1/matrix/foot-walking` with up to ten restaurants. Its response must contain an N×N duration matrix. See [route response and setup](README.md#optional-events-and-walking-times).
 **Build:** TableTonight (Section 6) and all services (mTLS is enforced by `LG_MTLS_REQUIRED` with `run_gate.py --client-ca`: the certificate common name must equal the key's service); onboard the nine vendors by feeding each real public terms/pricing page to the compiler and approving through Policy Review; register real keys; issue virtual keys per service/environment; mTLS between services and the proxy; internal allowances below real quotas; OpenWeather to Open-Meteo failover with adapter; legacy script with a `.env` key planted for the scanner and reconciliation; Playwright journeys; backups, metrics, alerts, runbook.
 
 **Acceptance**
@@ -572,8 +576,8 @@ What LicenseGate does and does not claim:
 - **Blocking is the operator's call:** LicenseGate recommends a mode from criticality and contract terms; a person chooses; every change is audit-logged.
 - **LLM output is a draft:** a human decides in Policy Review. Review reduces but does not remove the risk of a plausible-but-wrong value, so low-confidence fields block approval and edits are tracked against the LLM original.
 - **Targets are measured:** latency and success rates are reported from the demo load, not assumed. Load is modest because free quotas are small; figures come from real users and scripted real journeys.
-- **Demo environment:** real vendor APIs and real data only; test doubles exist solely in automated tests. Honest qualifications: one local machine with a locally trusted CA, no payment vendor (no deposits), ticket purchase is a link out to Ticketmaster, and thresholds use internal allowances so real quotas are not exceeded.
-- **Vendor terms and limits:** numbers come from public sources and several are unverified (Ticketmaster and Geoapify caching terms, Open-Meteo limits, Groq limits). Each is re-checked on the vendor's page during onboarding. Some free tiers (for example Open-Meteo) are non-commercial.
+- **Demo environment:** real vendor APIs and real data only; test doubles exist solely in automated tests. Honest qualifications: one local machine with a locally trusted CA, no payment vendor (no deposits), ticket purchase is a link out to the originating marketplace, and thresholds use internal allowances so real quotas are not exceeded.
+- **Vendor terms and limits:** numbers come from public sources and several are unverified (Tickets.dev and Geoapify caching terms, Open-Meteo limits, Groq limits). Each is re-checked on the vendor's page during onboarding. Some free tiers (for example Open-Meteo) are non-commercial.
 
 ---
 
@@ -593,7 +597,7 @@ What-if replay and observe mode · operator-selectable limit behavior · clause 
 - Reuse of DriftPilot code and dashboard patterns (default: reuse as libraries or patterns; keep LicenseGate in its own codebase).
 - Console stack (default: React as specified; a lighter UI is acceptable if the judging criteria do not require React).
 - Real LLM key for the compiler (default: Groq; confirm free-tier limits on the console).
-- Whether a Ticketmaster country test or any added vendor is wanted beyond the nine.
+- Whether a Tickets.dev country test or any added vendor is wanted beyond the nine.
 
 ### Risks
 Free-quota exhaustion during rehearsals (use internal allowances and daily budgets) · unverified vendor terms · scope of the scanner (milestone gates keep it honest) · LLM extraction mistakes (human review and validator) · local machine downtime during the demo (backup recording and a pre-demo health check).
@@ -602,12 +606,12 @@ Free-quota exhaustion during rehearsals (use internal allowances and daily budge
 
 ## 11. Appendix: vendor research sources
 Retrieved 2026-12. Re-check each during onboarding.
-- Ticketmaster: [Getting started](https://developer.ticketmaster.com/products-and-docs/apis/getting-started/), [Discovery API](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2), [General terms of use](https://developer.ticketmaster.com/support/terms-of-use/)
+- Tickets.dev [Events documentation](https://tickets.dev/docs)
 - Calendarific: [Pricing](https://calendarific.com/pricing), [API documentation](https://calendarific.com/api-documentation)
 - Geoapify: [Pricing](https://geoapify.com/pricing), [Pricing details](https://www.geoapify.com/pricing-details) (caching terms still to confirm on Geoapify's own terms page)
 - OpenWeather: [Pricing](https://openweathermap.org/price), [Detailed limits](https://openweathermap.org/full-price.md), [FAQ](https://openweathermap.org/faq)
 - Open-Meteo: free tier non-commercial, CC BY 4.0; confirm limits on the official site
-- OpenRouteService: [Plans](https://openrouteservice.org/plans/), [Terms of service](https://openrouteservice.org/?p=940)
+- FreeRoute [API documentation](https://maps.freeroute.org/docs) and [public site](https://freeroute.org/)
 - Resend: [Account quotas and limits](https://resend.com/docs/knowledge-base/account-quotas-and-limits), [Pricing](https://resend.com/pricing)
 - Groq: [Rate limits](https://console.groq.com/docs/rate-limits) (secondary sources disagree; use console values)
 - Frankfurter: keyless, no hard figures published in research

@@ -4,15 +4,100 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from datetime import date as CalendarDate
 from typing import Any
 
 from fastapi import FastAPI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from apps.tabletonight.gate import GateClient, GateResult
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<!\w)\+?\d[\d\s().-]{7,}\d(?!\w)")
+
+
+class HolidayDate(BaseModel):
+    iso: str
+
+
+class Holiday(BaseModel):
+    name: str = Field(min_length=1)
+    date: HolidayDate
+
+
+class HolidayList(BaseModel):
+    holidays: list[Holiday]
+
+
+class CalendarResult(BaseModel):
+    response: HolidayList
+
+
+def holidays(gate: GateClient, day: CalendarDate | None, country: Any) -> dict[str, Any]:
+    if day is None:
+        return {"status": "not_requested"}
+    if not gate.configured("holidays"):
+        return {"status": "not_configured"}
+    if not isinstance(country, str) or not re.fullmatch("[a-zA-Z]{2}", country):
+        return {"status": "skipped", "reason": "no country code"}
+    result = gate.call("holidays", "calendarific", "api/v2/holidays", params={
+        "country": country.upper(), "year": day.year, "month": day.month, "day": day.day,
+        "type": "national"})
+    if not result.ok:
+        return section(result)
+    try:
+        items = CalendarResult.model_validate(result.data).response.holidays
+        names = [h.name for h in items if CalendarDate.fromisoformat(h.date.iso) == day]
+    except ValueError:
+        return {"status": "error", "code": "INVALID_HOLIDAYS"}
+    return section(result, lambda _: {"is_national_holiday": bool(names), "names": names})
+
+
+class Point(BaseModel):
+    lon: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-90, le=90)
+
+
+class Matrix(BaseModel):
+    durations: list[list[float | None]] = Field(min_length=2, max_length=11)
+
+
+def walking_times(gate: GateClient, place: dict[str, Any],
+                  restaurants: dict[str, Any]) -> dict[str, Any]:
+    if not gate.configured("route"):
+        return {"status": "not_configured"}
+    locations: list[list[float]] = []
+    indices = []
+    rows = restaurants.get("data", [])
+    for index, item in enumerate([place, *rows[:10]]):
+        try:
+            point = Point.model_validate(item)
+        except ValidationError:
+            if index == 0:
+                return {"status": "error", "code": "INVALID_ORIGIN"}
+            continue
+        locations.append([point.lon, point.lat])
+        if index:
+            indices.append(index - 1)
+    if not indices:
+        return {"status": "not_requested"}
+    result = gate.call("route", "freeroute", "v1/matrix/foot-walking", method="POST", json={
+        "locations": locations, "metrics": ["duration"]})
+    if not result.ok:
+        return section(result)
+    try:
+        matrix = Matrix.model_validate(result.data, strict=True).durations
+        if len(matrix) != len(locations) or any(len(row) != len(locations) for row in matrix):
+            raise ValueError
+        times = matrix[0][1:]
+        seconds: list[float | None] = [None] * len(rows)
+        for i, value in zip(indices, times, strict=True):
+            if value is not None and not 0 <= value < float("inf"):
+                raise ValueError
+            seconds[i] = value
+    except ValueError:
+        return {"status": "error", "code": "INVALID_MATRIX"}
+    return section(result, lambda _: {"origin": "location", "walking_seconds": seconds})
 
 
 def scrub(text: str) -> str:
@@ -56,7 +141,7 @@ def create_app(gate: GateClient, *, mail_from: str = "TableTonight <onboarding@r
         return {"status": "ok"}
 
     @app.get("/api/plan")
-    def plan(city: str = "New York City", date: str | None = None) -> dict[str, Any]:
+    def plan(city: str = "New York City", date: CalendarDate | None = None) -> dict[str, Any]:
         geo = gate.call("search", "geoapify", "v1/geocode/search",
                         params={"text": city, "limit": 1})
         features = geo.data.get("features") if geo.ok and isinstance(geo.data, dict) else None
@@ -66,7 +151,7 @@ def create_app(gate: GateClient, *, mail_from: str = "TableTonight <onboarding@r
         if place is None:
             if geo.ok:
                 out["location"] = {"status": "error", "code": "LOCATION_NOT_FOUND"}
-            for name in ("restaurants", "weather", "events", "route"):
+            for name in ("restaurants", "weather", "events", "route", "holidays"):
                 out[name] = {"status": "skipped", "reason": "no location"}
             return out
         lat, lon = place["lat"], place["lon"]
@@ -78,13 +163,19 @@ def create_app(gate: GateClient, *, mail_from: str = "TableTonight <onboarding@r
         out["weather"] = section(gate.call(
             "planner", "openweather", "data/2.5/weather",
             params={"lat": lat, "lon": lon, "units": "metric"}))
+        event_params = {"query": "New York" if city == "New York City" else city, "pageSize": 10}
+        if date:
+            event_params.update({"from": date.isoformat(), "to": date.isoformat()})
+        out["holidays"] = holidays(gate, date, place.get("country_code"))
         out["events"] = section(gate.call(
-            "events", "ticketmaster", "discovery/v2/events.json",
-            params={"city": city, "size": 10, **({"startDateTime": f"{date}T00:00:00Z"} if date
-                                                 else {})}))
-        out["route"] = {"status": "not_configured"} if not gate.configured("route") else \
-            {"status": "not_requested"}  # travel time (OpenRouteService) is not built yet
+            "events", "tickets-dev", "v1/events", params=event_params))
+        out["route"] = walking_times(gate, place, out["restaurants"])
         out["attribution"] = ["Geoapify © OpenStreetMap contributors"]
+        if out["holidays"]["status"] == "ok":
+            out["attribution"].append("Holiday data by Calendarific (https://calendarific.com)")
+        if out["route"]["status"] == "ok":
+            out["attribution"].append(
+                "© FreeRoute | © OpenStreetMap contributors")
         if out["weather"].get("served_by") == "open-meteo":
             out["attribution"].append("Weather data by Open-Meteo.com (CC BY 4.0)")
         return out

@@ -11,12 +11,12 @@
 | 3. Active enforcement and smart routing | **Done (with noted gaps)** | 257 passed (not network, not llm) + 9 network passed, 1 skipped (2026-12-18); ruff and mypy clean; real Open-Meteo enforcement test; see Phase 3 record |
 | 4. Scanner, reconciliation, forecasting | In progress | M4 local acceptance checks passed. M2 summary and M4 PR workflow need hosted verification |
 | 5. Console | **Done (with noted gaps)** | 650 offline tests passed (includes a real-Chrome journey over TLS); ruff and mypy clean; measured feed delay 1.4 s; see Phase 5 record |
-| 6. Reference application (TableTonight NYC) | In progress | mTLS identity, no-doubles CI check, OpenWeather to Open-Meteo adapter, TableTonight API, seed script, five policies compiled and approved; activation, live run and Ticketmaster/ORS pending; see Phase 6 record |
+| 6. Reference application (TableTonight NYC) | In progress | Live plan, Resend and currency lookup succeeded. FreeRoute #11 and Tickets.dev #12 active in observe mode. |
 | 7. Developer-time experience | Not started | |
 
 ## Pending verification
 
-- OpenWeather Current Weather returned 401 with the configured credential. Retry the isolated live weather test after activation or account access is confirmed. Open-Meteo returned 200. The user authorized proceeding to Phase 4 with this verification pending.
+- Live OpenWeather to Open-Meteo failover passed in an isolated gate at 50% of a two-request test budget. Both responses were HTTP 200 and each meter counted one call. See [weather evidence](docs/evidence/phase3_enforcement.md#phase-6-live-weather-follow-up). The deployed policy and mTLS path still need an enforcement run.
 
 ## Environment facts (this machine)
 - Windows 11, Python 3.11.9, Node 24. **Docker is not installed**, so PostgreSQL and Redis are not available here. Internet access works.
@@ -328,11 +328,31 @@ History now rejects incomplete hunks and extra body lines. In test_history_corpu
 - **Resend live:** one test reservation email was sent through the gate to the confirmed test address (Resend returned an id; the email itself was not checked in an inbox).
 - Not done: Frankfurter policy; Ticketmaster and OpenRouteService keys; move to enforce.
 
-## Next step (Phase 4)
+## Next step (Phase 6)
+
+Console follow-up: reproduced HTTP 422 on the optional name with an internal space. Rebuilt the console to trim surrounding whitespace, explain the allowed characters and preserve the token during local name correction. Seven console and browser tests passed, including correction in Chrome. The full suite was not rerun for this UI change.
+
+Console diagnostic on the running HTTPS gate at localhost port 8443 returned 200 for sign-in with the configured admin token, overview and sign-out. Only the admin role had a token configured. The served bundle matched the local build. The older sign-in message was not reproduced. Browser state at the time of the error is unknown.
+
+Frankfurter policy #10 v1 is active in observe mode after human approval. The live TableTonight request to `/api/currency?to=EUR` returned USD to EUR 0.93362 dated 2026-12-17. Usage event 19 recorded planner-service, planning, prod, /v1/latest, HTTP 200, forwarded.
+
+FreeRoute replaces OpenRouteService for walking times. Draft #11 used the supplied PDF. Check the account tier before confirming limits. The PDF lists 1,000 free and 10,000 authenticated requests per day, while the public site advertises 5,000 free. The draft selected 1,000. Matrix shape and units need live verification.
+
+Tickets.dev replaces Ticketmaster for events. Draft #12 used a manual summary of [official discovery documentation](https://tickets.dev/docs) saved locally in vendor_docs/tickets-dev-events.txt. Review LG-W204, quotas and data rights. City search is free text and may include other matches. No capture endpoint is used.
+
+FreeRoute #11 was active. Activated human-approved Tickets.dev #12 in observe mode. One isolated request per provider returned HTTP 200 through the HTTPS gate. Usage recorded planner-service/planning/prod for FreeRoute and search-service/discovery/prod for Tickets.dev. One additional /api/plan request on port 8001 returned ten restaurants, ten positive walking times, ten events and successful weather. Kept the older process on 8000 to preserve in-memory reservations. Each instance has separate reservation state. Deployed enforcement and mTLS checks remain pending.
+
+Calendarific national holiday lookup and optional search-service registration are implemented. See [setup](README.md#optional-holidays). The compiler pipeline exited 1 but the database confirmed draft #13 with 500 monthly requests and no validator issues. Human confirmation is pending for hard cap, AI forwarding, environments, cache TTL and PII. Offline tests passed 674 with 17 deselected and five warnings. Ruff and mypy passed. The running app predates this change.
+
+Next, after LG_CALENDARIFIC_API_KEY is supplied and the policy reviewed and activated, seed the gateway, reload TableTonight and verify a dated plan and search-service attribution. No live holiday call was made.
+
+Replacement checks passed locally with 673 offline tests, 17 deselected and five warnings. Ruff and mypy passed. No live vendor responses verified for these replacements.
+
+## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.
 
-Hosted publication requires a revision containing the scanner CLI, absent from HEAD. No DriftPilot checkout or consumer was found here. Next, validate the M5 handoff against a consumer when available. The three Phase 4 acceptance checks pass locally. Real weather verification remains pending.
+Hosted CI publication and a live DriftPilot handoff remain unverified. The three Phase 4 acceptance checks passed locally.
 
 ### Original Phase 4 handoff
 Scanner, reconciliation and forecasting (PLAN.md Phase 4): start with M1 (language-neutral IR, Python frontend, vendor catalog, config resolver, `bypass` and `credentials` rules, vault fingerprints) and the labeled corpus of at least 150 cases with the precision and recall gates. Reconciliation can reuse `MeterStore` and the `Rate-Limit-*` response headers already passed through by the proxy. Before that, if the team wants: add real OpenWeather and Open-Meteo failover adapters and a per-service meter dimension (gaps 3 and the adapter note above).

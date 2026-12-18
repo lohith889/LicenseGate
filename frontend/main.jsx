@@ -7,11 +7,17 @@ const days = n => n == null ? '—' : n.toFixed(2) + ' d'
 const show = v => v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)
 
 class AuthError extends Error {}
+const nameHint = 'Leave the name blank or use up to 32 letters (A–Z, a–z), digits, dots, underscores or hyphens. No spaces.'
 async function api(path, method = 'GET', body) {
   const res = await fetch('/api/console/' + path, {
     method, headers: {'X-LG-Console': '1', 'Content-Type': 'application/json'},
     body: body === undefined ? undefined : JSON.stringify(body)})
   if (res.status === 401) throw new AuthError()
+  if (path === 'login' && res.status === 422) {
+    const data = await res.json().catch(() => null)
+    throw Error(data?.error?.details?.some(d => d.loc?.at(-1) === 'name')
+      ? nameHint : 'Check the console token and optional name fields.')
+  }
   if (res.status === 429) throw Error('Too many failed sign-in attempts. Wait 5 minutes, then try again.')
   if (!res.ok) {
     let detail = ''
@@ -293,11 +299,17 @@ function Console() {
     {!session ? <form onSubmit={e => {
       e.preventDefault()
       const f = e.currentTarget.elements
-      login(f.token.value, f.name.value); f.token.value = ''
+      const name = f.name.value.trim()
+      if (!/^[A-Za-z0-9._-]{0,32}$/.test(name)) {
+        setError(nameHint)
+        f.name.focus()
+        return
+      }
+      login(f.token.value.trim(), name); f.token.value = ''
     }}>
       <small>CONTROL PLANE</small><h1>Sign in</h1>
       <label>Console token<input required type="password" name="token" autoComplete="off"/></label>
-      <label>Your name (recorded in the audit log)<input name="name" maxLength="32" pattern="[A-Za-z0-9._-]*" autoComplete="off"/></label>
+      <label>Your name (optional, recorded in the audit log)<input name="name" maxLength="32" placeholder="e.g. alex-smith" autoComplete="off"/></label>
       <button disabled={busy}>Continue →</button>
     </form> : <>
       <nav>{TABS.filter(t => rank >= t[2]).map(([id, label]) =>

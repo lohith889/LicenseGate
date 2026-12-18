@@ -28,11 +28,11 @@ The console is served at `/console/` on the gate once `frontend/dist` exists (`c
 ```powershell
 .venv\Scripts\python scripts\seed_tabletonight.py --gate-url https://localhost:8443 --ca deploy\ca\root-ca.pem
 $env:TT_GATE_URL="https://localhost:8443"; $env:TT_CA_BUNDLE="deploy\ca\root-ca.pem"
-# load the TT_KEY_* lines from .env.tabletonight into the environment, then:
+# Virtual keys load automatically from .env.tabletonight.
 .venv\Scripts\python -m apps.tabletonight.main
 ```
 
-The seed script registers the vendors and writes the virtual keys once to the gitignored `.env.tabletonight`. Every vendor call is refused until its policy is approved and activated. Ticketmaster and OpenRouteService need keys before their sections return data.
+The seed script registers the vendors and writes the virtual keys once to the gitignored `.env.tabletonight`. Every vendor call is refused until its policy is approved and activated. Tickets.dev and FreeRoute need keys before their sections return data.
 
 ### mTLS for services
 
@@ -41,6 +41,43 @@ The seed script registers the vendors and writes the virtual keys once to the gi
 ### Checks
 
 `scripts/check_no_doubles.py` fails if deploy configuration refers to a test double (AGENTS.md rule 5). CI runs it.
+
+FreeRoute #11 and Tickets.dev #12 are active locally in observe mode. A live NYC plan returned ten events, ten restaurants, walking times for all ten and weather. Resend accepted a test email and Frankfurter returned a USD to EUR rate. See [Phase 6 next steps](PROGRESS.md#next-step-phase-6).
+
+### Optional holidays
+
+Set `LG_CALENDARIFIC_API_KEY` in the gateway's gitignored `.env`, rerun the seed
+command above and restart TableTonight. The seed script issues `TT_KEY_HOLIDAYS`
+for search-service. Review and activate the Calendarific policy before live use.
+
+Use `/api/plan?date=2026-07-04` to request national holidays in the geocoded
+country. The result includes `holidays.data.is_national_holiday` and `names`.
+Display the returned attribution. An undated plan skips the lookup. A dated
+plan without a holiday key returns `not_configured` for this section.
+
+### Optional events and walking times
+
+Set `LG_TICKETDEV_EVENTS_API_KEY` and/or `LG_FREEROUTE_API_KEY` in the gateway's
+gitignored `.env` and rerun the seed command above. Existing registrations
+are skipped, so this does not rotate credentials. The script issues
+`TT_KEY_EVENTS` for search-service and `TT_KEY_ROUTE` for planner-service
+when the corresponding credential and registration exist. Tickets.dev uses
+`https://api.tickets.dev`, the `x-api-key` header and
+`GET /v1/events?query=<city>&pageSize=10`. It returns catalog event records with
+marketplace source links. Add a date to filter with `from` and `to`.
+FreeRoute uses
+`https://api.maps.freeroute.org`, the `X-API-Key` header, and
+`POST /v1/matrix/foot-walking`. Reload the
+generated environment and restart TableTonight. Review the active policy
+for each slug (`tickets-dev`, `freeroute`) before use. FreeRoute matrix
+responses must be square. The app reads durations from the origin row and
+returns null for unreachable routes.
+
+For a configured route, `/api/plan` sends one [walking matrix](https://maps.freeroute.org/docs)
+through the gate from the geocoded location to up to ten restaurants.
+`route.data.walking_seconds` follows restaurant order. A missing coordinate
+or unreachable destination gives a null entry. No usable destinations
+gives `not_requested`. A missing route key gives `not_configured`.
 
 ## Scanner
 

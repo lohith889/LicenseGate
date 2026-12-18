@@ -21,6 +21,10 @@ from dotenv import dotenv_values
 
 # slug: (base_url, auth style, auth name, .env name of the vendor key or None)
 VENDORS = {
+    "calendarific": ("https://calendarific.com", "query", "api_key", "LG_CALENDARIFIC_API_KEY"),
+    "tickets-dev": ("https://api.tickets.dev", "header", "x-api-key",
+                    "LG_TICKETDEV_EVENTS_API_KEY"),
+    "freeroute": ("https://api.maps.freeroute.org", "header", "X-API-Key", "LG_FREEROUTE_API_KEY"),
     "geoapify": ("https://api.geoapify.com", "query", "apiKey", "LG_TEST_GEOAPIFY_KEY"),
     "openweather": ("https://api.openweathermap.org", "query", "appid", "LG_TEST_OPENWEATHER_KEY"),
     "open-meteo": ("https://api.open-meteo.com", "none", None, None),
@@ -67,7 +71,16 @@ def main() -> None:
             r = gate.post("/api/vendors", json=body)
             print(f"vendor {slug}: {'registered' if r.status_code == 201 else r.status_code}"
                   + ("" if r.status_code == 201 else f" {r.json().get('error', {}).get('code')}"))
-        for role, (service, team) in ROLES.items():
+            if r.status_code == 201:
+                existing.add(slug)
+        roles = ROLES.copy()
+        if "calendarific" in existing and env.get("LG_CALENDARIFIC_API_KEY"):
+            roles["holidays"] = ROLES["search"]
+        if "tickets-dev" in existing and env.get("LG_TICKETDEV_EVENTS_API_KEY"):
+            roles["events"] = ROLES["search"]
+        if "freeroute" in existing and env.get("LG_FREEROUTE_API_KEY"):
+            roles["route"] = ROLES["planner"]
+        for role, (service, team) in roles.items():
             var = f"TT_KEY_{role.upper()}"
             if var in issued:
                 print(f"key {role}: already issued")

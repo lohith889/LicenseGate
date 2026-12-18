@@ -428,6 +428,21 @@ The gate (mTLS required, port 8443) and TableTonight (port 8000) were restarted 
 
 The user chose option 2: send to their own address, no exemption, observe mode. One reservation through TableTonight `/api/reserve` returned confirmation status `ok` with a Resend id (`01a2897d-faec-7b23-a423-eda4e48da4c0`). The gate recorded usage event `notify-service /emails` HTTP 200 forwarded, and finding `PII_TO_VENDOR` (high), with the type only. Inbox delivery was not checked (no mail access here). Live deferral is still not shown; it needs enforce mode and a non-personal recipient or a `pii_allowed` decision.
 
+### Phase 6 acceptance checks run (2026-12-18)
+
+Measured against the PLAN.md Phase 6 acceptance list:
+- **Latency and success (measured):** 20 paired requests each to Frankfurter, direct versus through the mTLS gate on this machine, observe mode, no cache. Direct p50 286 ms, p95 297 ms, 20/20 succeeded. Gate p50 314 ms, p95 411 ms, 20/20 succeeded. Median paired difference 47 ms. This is one run of 20 requests to one vendor; it is not a load test.
+- **Revoked key rejected (live):** a new planner-service key returned 200, then after revoke returned 401 `LG_KEY_REVOKED`. A request without a client certificate returned 401 `LG_MTLS_REQUIRED` earlier.
+- **Planted legacy script:** `apps/tabletonight/legacy/refresh_venues.py` calls Geoapify directly with a fake placeholder key (never run). `lg scan apps/tabletonight/legacy --service legacy-venue-refresh --host geoapify=api.geoapify.com` reported `bypass` high, vendor geoapify, line 17, confidence `proven`, plus one `unresolved` low finding on the same line. It was run through the CLI only; it was not posted through `/api/audit/scan` and so is not yet in the console findings (that needs `LG_SCAN_ROOTS`).
+
+**Phase 6 is not complete.** Not met or not shown:
+1. Reconciliation of the planted script's unexplained usage against vendor-reported usage (needs real out-of-band calls and vendor usage data; not done).
+2. Per-service totals reconciled to vendor-reported usage within a stated tolerance (not done).
+3. Live Resend deferral (blocked, see above).
+4. Playwright journey of TableTonight (not done).
+5. Backups, metrics, alerts and a runbook (not done).
+6. Tickets.dev quotas and Groq plan limits still unverified.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

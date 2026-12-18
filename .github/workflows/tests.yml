@@ -15,8 +15,33 @@ jobs:
       - run: python -m pip install -e ".[dev]"
       - run: python -m ruff check backend scripts tests
       - run: python -m mypy
+      - name: Verify scanner CLI gate and SARIF location
+        shell: bash
+        run: |
+          status=0
+          lg scan tests/fixtures/sample_bad_repo --service checkout --host geoapify=api.geoapify.com --format sarif --fail-on-new-high > "$RUNNER_TEMP/sample.sarif" || status=$?
+          test "$status" = 1
+          jq -e '.version == "2.1.0" and (.runs[0].results | length == 1 and .[0].ruleId == "bypass" and .[0].locations[0].physicalLocation.region.startLine == 7)' "$RUNNER_TEMP/sample.sarif"
+      - name: Scanner M2 and M3 precision and recall
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest -q -s tests/unit/test_scanner_m2.py::test_m2_metrics tests/unit/test_scanner_m3.py::test_flows | tee "$RUNNER_TEMP/metrics.txt"
+        id: scanner_metrics
+      - name: Publish scanner metrics
+        if: always() && steps.scanner_metrics.outcome != 'skipped'
+        run: |
+          awk '/^### (Python|JavaScript|TypeScript) scanner labeled corpus$/ {print ""; print; print ""; languages[$2]++; lang=$2}
+               /^\|/ {print; if ($2 ~ /^(cache_ttl|ai_forwarding|pii|secret_logging|tls)$/) rows[lang,$2]++}
+               END {
+                 if (length(languages) != 3 || length(rows) != 15) exit 1
+                 for (l in languages) if (languages[l] != 1) exit 1
+                 for (r in rows) if (rows[r] != 1) exit 1
+               }' "$RUNNER_TEMP/metrics.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Unit tests
         run: python -m pytest -q -m "not network"
+        env:
+          LG_LATENCY_BUDGET_MS: "25"  # shared runners are slower than the 5 ms local target
       - name: Network tests (real public hosts)
         run: python -m pytest -q -m network -rs
         continue-on-error: true  # depends on third-party hosts; failures are reported, not hidden

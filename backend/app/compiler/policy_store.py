@@ -1,8 +1,8 @@
 """Active policies: the only policies the proxy may use.
 
 A policy is active only after a human approved it and an operator activated it. Drafts are never
-loaded here. ``refresh`` rebuilds the in-process lookup; Phase 3 adds Redis pub/sub so other
-workers refresh too.
+loaded here. ``refresh`` rebuilds the in-process lookup (policy and activation mode); a Redis
+pub/sub refresh for several workers is not built yet (this process is the only worker).
 """
 
 from __future__ import annotations
@@ -24,7 +24,17 @@ def active_policies(session: Session) -> dict[str, LicensePolicy]:
     return out
 
 
-def refresh(session: Session, target: dict[str, LicensePolicy]) -> None:
+def active_modes(session: Session) -> dict[str, str]:
+    rows = session.scalars(select(License).where(License.status == "active"))
+    return {lic.vendor_slug: lic.activation_mode or "observe" for lic in rows}
+
+
+def refresh(session: Session, target: dict[str, LicensePolicy],
+            modes: dict[str, str] | None = None) -> None:
     fresh = active_policies(session)
+    fresh_modes = active_modes(session)
     target.clear()
     target.update(fresh)
+    if modes is not None:
+        modes.clear()
+        modes.update(fresh_modes)

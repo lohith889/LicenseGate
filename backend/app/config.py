@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     key_hmac_secret: SecretStr
     # Bearer token for the admin API until Phase 5 adds users and roles.
     admin_token: SecretStr
+    viewer_token: SecretStr | None = None
+    reviewer_token: SecretStr | None = None
 
     # Dev mode only relaxes the *listener* check in scripts/run_gate.py (plain HTTP on loopback).
     # It never relaxes outbound TLS verification.
@@ -28,6 +30,15 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     # When true, the person who created a draft cannot approve it.
     four_eyes: bool = False
+
+    # When true, a vendor with no active approved policy is refused instead of passed through.
+    require_policy: bool = False
+    # Trusted local repository aliases for admin scans. Disabled by default.
+    scan_roots: dict[str, str] = {}
+    reconciliation_tolerance_pct: float = Field(default=10, ge=0, le=100)
+
+    # How often queued (deferred) requests are retried; 0 turns the background loop off.
+    deferred_poll_seconds: float = 30.0
 
     upstream_timeout_seconds: float = 15.0
     max_request_body_bytes: int = 5_000_000

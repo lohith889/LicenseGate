@@ -123,12 +123,16 @@ class OnLimit(Strict):
     overage_cap_usd: float | None = Field(default=None, gt=0)
     overage_cap_pct: float | None = Field(default=None, gt=0)
     then: list[dict[str, Any]] = Field(default_factory=list)
+    # Permission for emergency overrides: allowed, max_duration_minutes, requires_reason.
     override: dict[str, Any] | None = None
+    # The override in force right now: mode, until (ISO time), reason, by. Set by an operator.
+    active_override: dict[str, Any] | None = None
     acknowledge_block_without_cap: bool = False
 
 
 class LicensePolicy(Strict):
     vendor: str
+    catalog_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     license_id: str | None = None
     tier: str | None = None
     renewal_date: date | None = None

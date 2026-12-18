@@ -9,8 +9,13 @@ from typing import Any
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.analytics.certificates import CertificateTracker
+from app.analytics.headers import HeaderMonitor
 from app.compiler.schema import LicensePolicy
 from app.config import Settings
+from app.proxy.adapters import AdapterRegistry
+from app.proxy.cache import ResponseCache
+from app.proxy.meters import MeterStore
 from app.security.http_client import TransportPolicy, make_client
 from app.security.vault import Vault
 
@@ -30,6 +35,13 @@ class LGState:
     _clients: dict[TransportPolicy, httpx.AsyncClient] = field(default_factory=dict)
     # Active, human-approved policies by vendor slug (the proxy's in-memory lookup from Phase 3).
     policies: dict[str, LicensePolicy] = field(default_factory=dict)
+    # "observe" (decisions are logged, not enforced) or "enforce", per active vendor policy.
+    policy_modes: dict[str, str] = field(default_factory=dict)
+    meters: MeterStore = field(default_factory=MeterStore)
+    monitor: HeaderMonitor = field(default_factory=HeaderMonitor)
+    certificates: CertificateTracker = field(default_factory=CertificateTracker)
+    cache: ResponseCache = field(default_factory=ResponseCache)
+    adapters: AdapterRegistry = field(default_factory=AdapterRegistry)
     # Returns the LLM client for contract extraction; replaced by a double in tests.
     llm_factory: Callable[[], Any] | None = None
 

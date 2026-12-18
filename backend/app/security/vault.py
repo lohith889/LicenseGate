@@ -38,6 +38,16 @@ class Vault:
         REDACTOR.register(plaintext)
         return self._fernet.encrypt(plaintext.encode())
 
+    def seal(self, data: bytes) -> bytes:
+        """Encrypt arbitrary data (not a credential, so it is not added to the redactor)."""
+        return self._fernet.encrypt(data)
+
+    def unseal(self, token: bytes) -> bytes:
+        try:
+            return self._fernet.decrypt(token)
+        except InvalidToken as exc:
+            raise VaultError("sealed data cannot be decrypted with the current master key") from exc
+
     def decrypt(self, token: bytes) -> str:
         try:
             value = self._fernet.decrypt(token).decode()

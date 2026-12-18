@@ -8,11 +8,15 @@
 | :--- | :--- | :--- |
 | 1. Egress proxy and encrypted key vault | **Done (with noted gaps)** | 61 passed, 1 skipped (`pytest -q`, 2026-12-18); ruff and mypy clean |
 | 2. License-as-Code compiler and review | **Done (with noted gaps)** | 183 passed + 5 real-LLM tests passed (2026-12-18); ruff and mypy clean |
-| 3. Active enforcement and smart routing | Not started | |
-| 4. Scanner, reconciliation, forecasting | Not started | |
-| 5. Console | Not started | |
+| 3. Active enforcement and smart routing | **Done (with noted gaps)** | 257 passed (not network, not llm) + 9 network passed, 1 skipped (2026-12-18); ruff and mypy clean; real Open-Meteo enforcement test; see Phase 3 record |
+| 4. Scanner, reconciliation, forecasting | In progress | M4 local acceptance checks passed. M2 summary and M4 PR workflow need hosted verification |
+| 5. Console | In progress (first slice only) | Sign-in/out, viewer/reviewer/admin roles, forecast overview, admin-only audit check; `npm run build` succeeds; see Phase 5 record |
 | 6. Reference application (TableTonight NYC) | Not started | |
 | 7. Developer-time experience | Not started | |
+
+## Pending verification
+
+- OpenWeather Current Weather returned 401 with the configured credential. Retry the isolated live weather test after activation or account access is confirmed. Open-Meteo returned 200. The user authorized proceeding to Phase 4 with this verification pending.
 
 ## Environment facts (this machine)
 - Windows 11, Python 3.11.9, Node 24. **Docker is not installed**, so PostgreSQL and Redis are not available here. Internet access works.
@@ -62,13 +66,15 @@ Admin calls use `Authorization: Bearer <LG_ADMIN_TOKEN>`; services call `https:/
 
 ### Not verified / gaps (carry forward)
 1. **Keyed real vendor** (Geoapify) not exercised: no key on this machine. Run with `LG_TEST_GEOAPIFY_KEY=<key> pytest -m network` once the team provides one. The keyless path and all injection styles are covered.
-2. **PostgreSQL and Redis** not used: no Docker. Code uses SQLAlchemy and runs on SQLite; needs a run against PostgreSQL (add `psycopg`, set `LG_DATABASE_URL`). Virtual-key lookup currently hits the database on every request; Redis caching comes with Phase 3 meters.
+2. **PostgreSQL and Redis** not used: no Docker. Code uses SQLAlchemy and runs on SQLite; needs a run against PostgreSQL (add `psycopg`, set `LG_DATABASE_URL`). Virtual-key lookup still hits the database on every request. Phase 3 did not add Redis: meters, cache and deferral are in-process (see Phase 3 gaps).
 3. **Hash-chain appends** are serialized with a process lock: correct for one worker. Multiple workers on PostgreSQL need a DB lock (for example `pg_advisory_xact_lock`) before scaling out.
 4. **Schema migrations:** tables are created with `create_all`; add Alembic before the PostgreSQL stack.
 5. **mTLS client certificates** for services are not enforced yet (the CA script can issue client certs with `make_leaf(..., client=True)`); planned with Phase 6 service wiring.
 6. **Response bodies** are buffered (with a size cap), not streamed to the client.
 7. Admin API uses one bearer token; users and roles arrive in Phase 5.
 8. Starlette prints a deprecation warning recommending `httpx2` for TestClient; harmless for now.
+9. **Compose stack not created.** PLAN.md Phase 1 lists a compose stack (FastAPI, PostgreSQL, Redis). No `docker-compose.yml` or `Dockerfile` exists in the repo. Blocked by Docker not being installed here.
+10. **"A grep of logs finds no raw keys"** is covered by an in-process test (`test_no_raw_secret_anywhere`), not by grepping real log files from a running gate.
 
 ### Decisions made (team may redirect)
 - New validator code **`LG-E108`** for invalid vendor auth configuration (added to PLAN.md 4.2).
@@ -100,10 +106,13 @@ Admin calls use `Authorization: Bearer <LG_ADMIN_TOKEN>`; services call `https:/
 3. **PDFs:** the text layer is parsed (`compiler/pdf.py`, pypdf; page markers give page-aware citations). Scanned PDFs are refused (`LG_PDF_NO_TEXT`, no OCR by decision). Limits: 15 MB, 80 pages, 30 s. JavaScript-rendered web pages still return no text; paste the text or use a PDF.
 4. **Roles are not enforced:** the actor comes from the `X-LG-Actor` header behind one admin token. Four-eyes compares actor strings, so it is a process control until Phase 5 adds real users.
 5. **Edits create no new version** while a draft is in review (PLAN 3.5 says edits make new versions): edits change the draft in place with a full record in `policy_reviews`; once approved, versions are immutable and changes need a new draft (re-extract). Decision below.
-6. **In-process policy lookup only:** Redis pub/sub hot-reload comes with Phase 3; `policies` is rebuilt on activation and on startup. No Docker here, so PostgreSQL and Redis remain untested.
+6. **In-process policy lookup only:** `policies` is rebuilt on activation and on startup. Redis pub/sub hot-reload was planned for Phase 3 and is **not built**. Because of this, the acceptance line "a rejected draft never reaches Redis" is untested. No Docker here, so PostgreSQL and Redis remain untested.
 7. **Allowed environments** are assumed `["prod"]` and flagged, because contracts rarely state them.
-8. Policy `guards` only validate shape (`pii_filter`); their enforcement is Phase 3.
+8. Policy `guards` only validate shape (`pii_filter`). Phase 3 did not enforce them either (see Phase 3 gap 4).
 9. Groq key is read from `LG_GROQ_API_KEY` in `.env`; Keyed-vendor Geoapify test is still skipped (no key).
+10. **What-if replay is not built.** PLAN 3.5 lists replay of recent usage against a draft; no endpoint or engine path does this. The engine is pure, so it can be added later.
+11. **PATCH endpoint is not built.** PLAN 4.5 lists `PATCH /api/licenses/{id}`; edits go through the existing edit path instead.
+12. **Only 5 vendors compiled.** Resend, Ticketmaster, Calendarific (tests) and Geoapify (pricing and terms PDFs) are compiled. OpenWeather, HeiGIT (OpenRouteService), Open-Meteo, Frankfurter and Groq are not. The PLAN 6.2 "unverified" flags stay open for them.
 
 ### Decisions made (team may redirect)
 - Safety-critical fields (`max_cache_ttl_seconds`, `allow_ai_forwarding`, `pii_allowed`, `allowed_environments`, `hard_cap`) **always need human confirmation**, even when cited with high confidence, because injected text in a document can make a model emit a confident wrong value.
@@ -119,12 +128,170 @@ Admin calls use `Authorization: Bearer <LG_ADMIN_TOKEN>`; services call `https:/
 - Tests: generated PDFs (text, multi-page citations, scanned, encrypted, corrupt, oversized, slow) and a real public PDF over TLS. 195 passed, 1 skipped in the non-LLM suite.
 - Waiting on the team: policy PDFs for the nine vendors (Ticketmaster, Geoapify, Calendarific, OpenWeather, Open-Meteo, OpenRouteService, Frankfurter, Resend, Groq). Not blocking: Phase 3 does not need them. Once supplied, run `compile_doc.py` per vendor, review in the queue, and resolve the "unverified" flags in PLAN.md 6.2 (Ticketmaster and Geoapify caching terms, Open-Meteo limits, Groq limits).
 
-## Next step (Phase 3)
-Build enforcement in `backend/app/proxy/`: `meters.py` (request counters per daily/monthly window, sliding burst windows, spend/token ledger, internal allowances) and `policy_engine.py` as the pure `decide(request_ctx, meter_state, policy) -> Decision`, using `LGState.policies` (active policies only). Write the table-driven tests for the engine first (same load sweep for several vendor archetypes), then plug it into `proxy/router.py` between key resolution and forwarding, honoring `activation_mode` (`observe` logs the decision but does not enforce). Redis is optional behind an interface because Docker is not installed here; implement an in-memory store first and a Redis store second.
+## Phase 3 record (enforcement and smart routing)
+
+### What was built
+| Piece | Where | Notes |
+| :--- | :--- | :--- |
+| Meters | `proxy/meters.py` | In-memory `MeterStore` (thread-safe): daily and monthly counters with UTC reset, sliding minute and burst windows, month spend and token ledger, upstream 429 rate. Only requests sent to a vendor are counted; refusals and cache hits are not. A Redis store is not built (no Docker here) |
+| Decision engine | `proxy/policy_engine.py` | Pure `decide(ctx, state, policy)`; no I/O, no clock, no model. Guards (environment, requests per minute, burst ceiling), rules, `on_limit` with time-boxed override and fallback chain, internal allowances, cache ttl capped by the contract and per-path overrides |
+| Request handling | `proxy/core.py`, `proxy/router.py` | `execute()` decides, then serves from cache, defers, fails over, downgrades the model, or forwards. The route is thin. Vendors with no active policy pass through unless `LG_REQUIRE_POLICY=true` |
+| Cache | `proxy/cache.py` | Key = team, vendor, method, path, query, body hash (hashed, so no query text is stored); GET 200 only; honors `Cache-Control: no-store/private`; bounded; tagged `X-LG-Cache: HIT; ttl=N` or `MISS` |
+| Deferral | `proxy/deferred.py`, table `deferred_requests` | At 100% with `defer`, the request is queued (body sealed with the vault key) and answered 202; replayed through the same decision after the window resets; not sent if its key was revoked. Background loop (`LG_DEFERRED_POLL_SECONDS`, 30 s) and `POST /api/deferred/drain` |
+| Failover | `proxy/adapters.py` | Needs a registered response adapter and an active target vendor; otherwise the primary serves and a `FAILOVER_UNAVAILABLE` finding is raised. No real adapters yet (OpenWeather and Open-Meteo arrive in Phase 6) |
+| Operator controls | `compiler/review.py`, `api/licenses.py` | `POST /api/licenses/{id}/limit-behavior`, `POST` and `DELETE /api/licenses/{id}/override`; reason required, validator re-run, version hash recomputed, audited; applies to the next request |
+| Admin views | `api/admin.py` | `GET /api/meters/{vendor}`, `GET /api/deferred`, `POST /api/deferred/drain` |
+
+### Acceptance evidence (2026-12-18)
+- Table-driven engine tests (`tests/unit/test_policy_engine.py`, 33 cases): the same load sweep gives vendor-specific outcomes (optional+block, critical+defer, critical+capped overage with fallback chain, standard+degrade, alert-only); cache starts at 80% and never exceeds the contract ttl; forbidden caching is never offered; shedding takes dev and batch before standard and critical; requests-per-minute enforced with `Retry-After`; throttle, failover and downgrade rules; override expiry; USD overage caps; allowances; decisions are deterministic and name the rule that fired.
+- Through the real proxy route (`tests/unit/test_enforcement_proxy.py`, 18 cases, policies activated via the real submit, approve, activate endpoints): observe versus enforce; cache MISS then HIT with the hit not using quota; cache scoped per team; a caching rule that contradicts the contract cannot be approved (LG-E101); `no-store` respected; environment guard; rate ceiling; shedding by priority; `block` to `allow_overage` takes effect on the very next request and is audited; validator refuses an uncapped overage change; time-boxed override with permission limits; deferral with sealed body, replay only after the window resets, no replay after key revocation; failover through an adapter (150 requests, 150 succeeded, 50 served by the primary then 100 by the backup, meters 50 and 100); failover without an adapter refused and flagged; token meter prices usage and downgrades the model at 50% of budget; `LG_REQUIRE_POLICY`; usage events record the decision applied.
+- **Real vendor, real enforcement** (`tests/integration/test_vendor_tls.py`, marker `network`): Open-Meteo with an internal allowance of 3 per day (real limit is far higher): three real 200 responses, the fourth refused by LicenseGate (`LICENSE_QUOTA_EXCEEDED`) without leaving the machine; meters and usage events agree.
+- **Measured overhead** (`tests/unit/test_overhead.py`, run with `-s`; this machine, SQLite, in-process client, vendor double): decision step p50 0.24 to 0.48 ms, p95 0.4 to 1.1 ms over 5,000 calls. Whole route minus a `/healthz` baseline: added p50 **3.2 to 4.9 ms** across four runs (target 5 ms; runs vary with machine load, so the test guard is 8 ms, and CI uses `LG_LATENCY_BUDGET_MS=25`). The usage-event write (hash-chained SQLite commit) costs about 8 ms p50 but runs after the response is sent.
+- Failover success in the scripted run: 150 of 150 requests succeeded (the 99.9% prod target is met for that run; it is a small run, not a load test).
+
+### Defects found and fixed during the phase
+- The failover rule parameter is `target_vendor` in PLAN.md and the validator, but the first engine version read `to`, so a validated failover would never have fired. Fixed, with tests.
+- In PLAN.md `on_limit.override` is the permission for overrides, not the active override. The active override now lives in `on_limit.active_override`; the permission (`allowed`, `max_duration_minutes`) is enforced.
+
+### Not verified / gaps (carry forward)
+1. **Single process only.** Meters, cache and the deferred queue loop live in one worker. No Redis pub/sub hot-reload and no shared meters across workers; PostgreSQL and Redis remain untested (no Docker).
+2. **Alerts are only recorded in the decision**, not delivered: no email or Slack channels exist until Phase 5. `alert` rules do not notify anyone yet.
+3. **Throttle rates and allowances are per vendor, not per team or service.** A service-level allowance (PLAN 3.8) needs a per-key meter dimension.
+4. **Guards** other than environment, requests per minute and the burst ceiling are not enforced: `pii_filter`, `allow_ai_forwarding` and the attribution header are validated as shape only. PLAN 3.2 step 3 still lists them.
+5. **`defer` replays after the window resets** but the caller got a 202 and does not receive the vendor's eventual answer; only the status is stored.
+6. **Usage events do not yet carry a cost or rule column**; the decision is encoded in the `outcome` text (48 characters). A schema change needs a migration; Alembic is not set up.
+7. `downgrade_model` ignores the `shed_priorities` parameter shown in the PLAN example.
+8. The `meter: credits` question for Geoapify is unresolved (see vendor PDF findings): credits map to `requests`.
+9. The decision step reads no disk, but key and vendor lookups still read SQLite per request (about 1.2 ms). A key and vendor cache would remove that.
+10. **`forecast_days_to_limit` always returns None**, so any rule on it never fires. Needs the Phase 4 forecaster.
+11. **Vendor rate-limit and `Deprecation`/`Sunset` headers are passed through but not read into meters** (PLAN 3.2 step 7). Reconciliation with vendor counters is Phase 4.
+12. **95% failover covered in automated tests.** The proxy test now checks both 50% and 95% with vendor doubles. Real weather adapter verification remains open.
+13. **Latency target and guard differ.** The PLAN target is p50 under 5 ms. The test guard is 8 ms, and CI uses 25 ms. The measured value on this machine is 3.2 to 4.9 ms, so the target is met locally but is not guaranteed on other hardware.
+
+### Decisions made (team may redirect)
+- A vendor with no active approved policy passes through (Phase 1 behavior) unless `LG_REQUIRE_POLICY=true`. For production, set it to true.
+- `observe` mode forwards everything, counts it, and stores `observed:<action>:<rule>` in the usage event.
+- An uncapped-overage cap that cannot be measured (USD cap with no price per 1,000) lets the request through and adds an `overage_cap_unmeasurable` alert, rather than blocking a possibly critical vendor.
+- Shed and threshold-throttle rules never apply to `critical` priority keys; an explicit `block` or `on_limit` mode still can.
+
+## Phase 4 M1 initial slice (historical)
+
+- Local discovery, Python AST call extraction, basic constant folding, trusted host map, scalar config references and HMAC matching are in backend/app/scanner. Added pathspec as a direct dependency. No repository code is imported.
+- Offline pytest passed 417 tests with 16 network/LLM tests deselected. Ruff and mypy passed. tests/unit/test_scanner.py covers 150 parameterized HTTP cases across three clients, five methods and ten URL forms. Bypass precision 90/90 and recall 90/90 (100% each on this matrix), 45 clean negatives, 15 dynamic URLs reported unresolved. Eight additional config examples each found a generated key both linked and standalone. The Kubernetes case traces settings.MAPS_KEY across two files to the value line. One discovery test covers ignored files, syntax errors and non-execution.
+- M1 remains open. The matrix repeats URL forms and does not establish performance on general repositories. Config parsing handles simple lines only. The settings resolver covers direct imports of module-level instances with class attributes. Scope shadowing, more complex flows, SDK clients, approved YAML catalogs, vault integration, full config parsing and labeled sample repositories remain. Use local trusted directories only until intake hardening.
+
+## Phase 4 M1 completion
+
+- The local Python scanner passed the M1 labeled gate. [Corpus evidence and limitations](docs/evidence/scanner_m1.md) covers 214 labeled cases, 146/146 bypass precision and recall, 15 unresolved dynamic URLs, and detection of all 51 generated credential placements. The sample repository linked a class method to the Kubernetes value through a settings module.
+- Added scoped imports, client and SDK resolution, structured config handling, an internal IR, encrypted vault integration and digest-pinned Groq and Geoapify catalogs. The compiler proposes matching digests for explicit confirmation. No production policy was activated.
+- Offline suite passed 478 tests including 219 scanner tests. 16 live network/LLM tests excluded. Ruff passed and mypy checked 42 source files. OpenWeather verification remains pending.
+
+## Phase 4 M2 record (2026-12-18)
+
+- Added bounded Python data flow and shared rules for cache TTL, AI forwarding, PII, secret logging and TLS. The active policy supplies invariant fields and endpoint limits. Uncertain settings and depth limits produce findings. See [M2 evidence](docs/evidence/scanner_m2.md) for supported patterns and limitations.
+- Six M2 tests passed. The 52-file labeled corpus produced 12 cache, 5 AI forwarding, 6 PII, 5 logging and 8 TLS true positives. Each rule measured 100% precision and recall on these labels. The full offline run passed 484 tests with 16 network/LLM tests excluded. Ruff, mypy (44 files) and git diff --check passed.
+- Added per-rule metrics to the tests workflow. Parsed the workflow and checked local extraction of all five rows. No push or hosted run was performed. OpenWeather remains pending.
+
+## Phase 4 M3 record
+
+- Added tree-sitter JS and TS frontends, scoped file-map imports and shared call and sink reporting. The updated Groq catalog needs a new review for policies pinned to the prior digest.
+- Each language passed 214 labeled cases with 146/146 bypass precision and recall, 53 clean negatives and 15 unresolved dynamic calls. All 50 planted credential placements per language were found, including the separate literal test. Both languages passed the 52-file data-flow port. See [evidence](docs/evidence/scanner_m3.md).
+- Offline suite passed 594 tests with 16 network/LLM tests deselected. Ruff and mypy passed (45 source files). OpenWeather and the hosted M2 summary remain pending.
+
+## Phase 4 M4 delivery record
+
+- Added lg scan with explicit host mode or a trusted read-only SQLite catalog, JSON baselines, SARIF 2.1.0 output and a new-high exit gate. Added optional pre-commit hook metadata and a CI fixture smoke check. See README for limitations of the location-based fingerprints and confidence-only severity mapping.
+- Installed CLI detected one bypass at service.py line 7 in sample_bad_repo and exited 1. The offline suite passed 596 tests, 16 excluded. Ruff and mypy passed (47 files). Both YAML files parsed locally. Hosted CI, pre-commit execution and external SARIF validation remain unverified.
+
+### M4 incremental delivery
+
+- Added --diff-stdin with transitive importer selection and conservative full-scan fallbacks. Seven focused tests cover Python, JavaScript, TypeScript, deletion, config credentials, input validation, CLI gating and timing. Offline pytest passed 603 tests with 16 deselected. Ruff and mypy passed (48 files).
+- [Synthetic timing](docs/evidence/scanner_m4.md) measured 7.452 seconds full and 2.230 seconds incremental over 100,000 Python lines. Both were within the stated local targets. The scanner still parses all discovered files. No remote CI run or real repository review was performed.
+
+### M4 scan and triage API
+
+- Added authenticated local scan, findings and triage routes. LG_SCAN_ROOTS defaults to an empty map. Scanner details extend compliance findings through a linked table. Scan and triage changes commit with hash-chained audit records. Suppression changes stored triage only. Reports remain complete.
+- Offline pytest passed 605 tests with 16 network/LLM tests deselected. Ruff, mypy (49 files) and git diff --check passed. API tests cover access control, generated-key redaction, baseline state, incremental input, deduplication, suppression expiry, reopening and chain verification on isolated SQLite. No local repositories were enabled in the user's environment.
+
+### M4 repository review and PR integration
+
+- [Repository review](docs/evidence/scanner_m4.md) records pinned scans of HTTPcore, Groq Python and Open-Meteo Python. Eight real TLS settings were in tests. One commented JSON file remained unresolved. Dynamic niquests session calls were missed. Fixed three multiline TOML parsing warnings.
+- Added a read-only PR workflow using the trusted base scanner, a fresh baseline, escaped annotations and an uploaded SARIF artifact. Local offline suite passed 607 tests with 16 excluded. Ruff, mypy (49 files), workflow YAML parsing and git diff --check passed. The current committed base lacks the CLI and annotation helper. The workflow fails closed until both are present on the base. No commit, push or hosted run was performed.
+
+### M5 remediation and intake
+
+- Added review-only Python proxy and positive TTL edits with source digest checks. The apply-and-rescan test cleared both target rules on a UTF-8 CRLF fixture. JSON and CLI handoff export suggested edits. No DriftPilot consumer or PR integration contract was found.
+- Added bounded in-memory ZIP and pinned public GitHub intake for CLI and configured admin aliases. Live CLI scan of HTTPcore revision 10a658221deb38a4c5b16db55ab554b0bf731707 reported eight TLS findings, matching the local checkout. Added hostile path, symlink, size, URL, redirect and 50 seeded parser mutation cases. This is a smoke test, not a comprehensive parser security assessment.
+- Offline pytest passed 625 tests, 16 excluded. The final handoff change was checked separately with 20 focused tests. Ruff and mypy passed (51 files). JS/TS remediation, unsupported Python cases, real DriftPilot handoff and hosted CI remain open.
+
+### Phase 4 runtime analytics
+
+- Added lifecycle and numeric rate-header inspection, contract-window reconciliation and authenticated GET /api/analytics/forecast/{vendor}. The engine now receives forecast_days_to_limit for supported request windows. This supersedes Phase 3 gaps 10 and 11 for the documented formats.
+- [Runtime evidence](docs/evidence/runtime_analytics.md) records 10.0 projected days for a known ten-day workload, range 8.33–12.5, and four unexplained calls in a controlled proxy test. Default tolerance is 10% of proxy delta. Estimates and counters are single-process. No live account reconciliation was performed.
+- Offline pytest passed 638 tests with 16 network/LLM tests deselected. Ruff passed and mypy checked 54 source files.
+
+### Phase 4 certificates and API-BOM
+
+- Captured verified peer expiry in the proxy, persisted last observations and added startup and hourly sweeps with audited LG-W202 transitions. Added authenticated GET /api/reports/api-bom with registered vendor metadata, policy summaries, attributed request counts, certificate status and open findings.
+- Offline suite passed 640 tests with 16 excluded. One targeted real Open-Meteo TLS integration test passed separately. [Runtime evidence](docs/evidence/runtime_analytics.md) describes lifecycle, redaction and live capture. Observations may be stale without traffic. Simulated lifecycle tests exercised the thresholds without waiting for a real renewal.
+
+## Phase 4 honeytokens and history
+
+Implemented HMAC-only decoy registration, revocation, gateway alerts and audit records. Added reviewed database history scanning over bounded Git patch input with revision-aware reports. See README for usage and limits.
+
+Offline pytest passed 642 tests with 16 network/LLM tests deselected and one Starlette deprecation warning. Ruff passed and mypy passed on 58 files. Generated fixtures covered repeated and revoked decoy use, redaction, historical matches and input limits. No live decoys or real repository credential scans. History coverage has no labeled precision or recall estimate yet.
+
+## Phase 4 local acceptance review
+
+The offline suite passed 643 tests with 16 network/LLM cases deselected and one Starlette warning. Ruff and mypy passed. The reviewed vault fixture in test_scanner_m1.py produced one linked checkout bypass at service.py line 7 with the definition at line 3 and no extra findings. The simulated ten-day forecast passed the tolerance and range checks in test_analytics.py. The [M4 review](docs/evidence/scanner_m4.md) already covers three repositories and both timing budgets.
+
+History now rejects incomplete hunks and extra body lines. In test_history_corpus, 50 generated patches repeated three generated credentials across five prefixes, two revision lengths and mixed line endings. All 150 added placements matched revision, file, line, byte column and clause. Precision and recall were both 150/150. Removed keys, unchanged context and placeholders produced no extra findings. This measures the generated cases only. Git failure between complete hunks still requires checking pipeline status.
+
+## Phase 5 record (console, first slice, 2026-12-18)
+
+### What exists
+- `backend/app/api/console.py`: `POST /api/console/login|logout`, `GET /api/console/overview` (role plus per-vendor forecasts), `GET /api/console/audit` (admin only). Roles come from `LG_VIEWER_TOKEN`, `LG_REVIEWER_TOKEN`, `LG_ADMIN_TOKEN`; a token matching more than one role is refused. Session cookie `__Host-lg-console` (Secure, HttpOnly, SameSite=Strict), 30-minute expiry, server-side in-memory sessions keyed by a SHA-256 of the cookie. All routes need HTTPS and header `X-LG-Console: 1`, and answer `Cache-Control: no-store`. Login and logout are audited.
+- `frontend/` (React 19 + Vite): `main.jsx`, `style.css`, built to `frontend/dist` and served at `/console` when the folder exists (`dist` and `node_modules` are gitignored).
+- `tests/unit/test_console.py`: one flow test (401 without a session, 403 without HTTPS/header, viewer login, viewer refused on audit, logout ends the session, admin sees the audit check).
+
+### Verified (this session)
+- Offline pytest passed (`-m "not network and not llm"`), ruff passed, mypy passed on 59 files. `npm --prefix frontend run build` succeeded (23 modules, 195.7 kB JS). I did not open the console in a browser, so the UI itself is unchecked.
+
+### Not built / gaps (PLAN.md Phase 5 acceptance is NOT met)
+1. No live traffic feed, so "every feed event matches its `usage_events` row" is untested.
+2. No Policy Review panel, Limit Behavior panel, key issue/rotate/revoke, scanner findings/triage, certificate status, reconciliation or API-BOM views in the UI. The APIs for most of these exist (admin token) but are not exposed through console sessions.
+3. Role checks exist for only one route; reviewer-versus-viewer permissions are not tested. Sessions are in process memory (lost on restart, single worker).
+4. Console roles are separate from the `X-LG-Actor` string used by the review workflow; four-eyes still compares strings.
+5. No test of expiry after 30 minutes and no test that responses never contain raw keys.
+6. Login has no rate limit or lockout.
+
+## Next step (Phase 4)
+
+The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.
+
+Hosted publication requires a revision containing the scanner CLI, absent from HEAD. No DriftPilot checkout or consumer was found here. Next, validate the M5 handoff against a consumer when available. The three Phase 4 acceptance checks pass locally. Real weather verification remains pending.
+
+### Original Phase 4 handoff
+Scanner, reconciliation and forecasting (PLAN.md Phase 4): start with M1 (language-neutral IR, Python frontend, vendor catalog, config resolver, `bypass` and `credentials` rules, vault fingerprints) and the labeled corpus of at least 150 cases with the precision and recall gates. Reconciliation can reuse `MeterStore` and the `Rate-Limit-*` response headers already passed through by the proxy. Before that, if the team wants: add real OpenWeather and Open-Meteo failover adapters and a per-service meter dimension (gaps 3 and the adapter note above).
 
 ## Session log
+
+- 2026-12-18 — Verified local Settings loads require_policy as true. The focused proxy test passed (403 LG_NO_POLICY, no outbound request to the test double). No running run_gate.py or uvicorn app.main Python process was found. No restart or environment edit was needed.
+
+- 2026-12-18 — Added tests/integration/test_weather_failover.py. LG_TEST_OPENWEATHER_KEY is present in .env. Live run returned OpenWeather 401 then Open-Meteo 200. The test-only 50% threshold on a two-call budget routed the second request to the backup. Both meters showed one call and the metric temperature mapping passed. The test remains failing until OpenWeather accepts the credential. Retry after checking account activation and Current Weather access. No production policies or adapters were installed.
+
+- 2026-12-18 — Phase 3 latency follow-up. The proxy now reads the virtual key, primary and eligible active backups in one query per request. Deferred replay and changed policies use a separate target lookup. Invalid keys still return 401 for missing vendors. Offline pytest passed 258 tests, 15 deselected. Ruff and mypy passed. The 95% run measured 2.903 ms added p50 after the change versus 5.360 ms before. Both runs used doubles. See [measurement details](docs/evidence/phase3_enforcement.md). Live weather failover remains unverified. No OpenWeather test key was found in the checked configuration. Use approved vendor policies and a small internal allowance for live verification.
+
+- 2026-12-18 — Phase 3 follow-up. Both 150-request proxy runs returned 150 HTTP 200 responses. At 95% the first 95 calls reached the primary and the next 55 reached the backup. At 50% the split was 50 and 100. Both meters matched. Separate route benchmark measured 4.25 ms added p50 with SQLite and a vendor double. Failover-specific latency remains unmeasured. Offline pytest passed 258 tests with 15 network/LLM tests deselected. Ruff and mypy passed. Next, measure latency during failover and retain the real-vendor evidence requirement before claiming acceptance.
 | Date | Agent work | Result |
 | :--- | :--- | :--- |
 | 2026-12-17 | Plan consolidated into PLAN.md, AGENTS.md written, git initialized | Docs only |
 | 2026-12-18 | Phase 1 built and tested | 61 passed, 1 skipped (Geoapify, no key) |
 | 2026-12-18 | Phase 2 built; real Groq and real vendor pages used | 183 passed, 1 skipped; 5 real-LLM tests passed |
+| 2026-12-18 | Phase 3 built: meters, pure decision engine, cache, deferral, failover adapters, operator controls, observe/enforce, token metering | 257 passed (non-network), 9 network passed, 1 skipped; real Open-Meteo enforcement; overhead measured. Evidence: `docs/evidence/` |
+| 2026-12-18 | Real vendor PDFs (Ticketmaster, Geoapify) compared with manual extraction | Quota, burst, hard_cap, attribution matched. Hardened: numbers the model computes itself (e.g. 5/s to 300/min) get confidence 0. `compile_doc.py --file` is repeatable to merge documents into one draft (pages renumbered continuously). 190 unit tests pass |
+
+### Vendor PDF findings (what the parser cannot capture yet)
+- Ticketmaster: `Rate-Limit-*` response headers and the 24 h removal duty have no schema field. Caching, AI forwarding and PII are not in the API docs, so they stay flagged.
+- Geoapify: the meter is credits but the schema only has `requests` (1 request = 1 credit for simple calls; isochrone and tile costs are on a page not supplied). Terms allow suspension or overage charges while the pricing page says limits are soft: reviewer must decide `on_limit`. Terms ban splitting requests across several accounts. Terms say production use is limited while pricing says it is allowed: flagged.
+- Not yet checked: OpenWeather, HeiGIT (OpenRouteService), Open-Meteo PDFs.

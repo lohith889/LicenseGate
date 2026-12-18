@@ -6,10 +6,11 @@ were hashed are exactly the bytes stored.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import JSON, Boolean, ForeignKey, Integer, LargeBinary, String, Text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
@@ -31,6 +32,23 @@ class Vendor(Base):
     ca_bundle: Mapped[str | None] = mapped_column(String(512), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[str] = mapped_column(String(40))
+
+
+class VendorCertificate(Base):
+    __tablename__ = "vendor_certificates"
+
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), primary_key=True)
+    not_after: Mapped[str] = mapped_column(String(40))
+    observed_at: Mapped[str] = mapped_column(String(40))
+
+
+class Honeytoken(Base):
+    __tablename__ = "honeytokens"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[str] = mapped_column(String(40))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class VirtualKey(Base):
@@ -94,6 +112,26 @@ class ComplianceFinding(Base):
     status: Mapped[str] = mapped_column(String(24), default="open")
 
 
+class ScannerDetail(Base):
+    __tablename__ = "scanner_details"
+
+    finding_id: Mapped[int] = mapped_column(ForeignKey("compliance_findings.id"), primary_key=True)
+    finding: Mapped[ComplianceFinding] = relationship()
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
+    service: Mapped[str] = mapped_column(String(64), index=True)
+    result: Mapped[dict[str, Any]] = mapped_column(JSON)
+    last_seen: Mapped[str] = mapped_column(String(40))
+    suppressed_until: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+    def effective_status(self) -> str:
+        if self.finding.status == "suppressed" and (
+            not self.suppressed_until
+            or datetime.fromisoformat(self.suppressed_until) <= datetime.now(UTC)
+        ):
+            return "open"
+        return self.finding.status
+
+
 class License(Base):
     """A versioned policy for one vendor (PLAN.md 3.5). Approved versions are immutable."""
 
@@ -138,3 +176,32 @@ class PolicyReview(Base):
     field_edits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     low_confidence_confirmed: Mapped[list[str]] = mapped_column(JSON, default=list)
     validator_snapshot: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+
+
+class DeferredRequest(Base):
+    """A request held until the vendor's quota window resets (on_limit mode ``defer``).
+
+    The body is encrypted with the vault key: it can carry personal data (an email address).
+    Headers are the allow-listed ones only, so no credential is stored here.
+    """
+
+    __tablename__ = "deferred_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[str] = mapped_column(String(40))
+    due_at: Mapped[str] = mapped_column(String(40), index=True)
+    vendor_slug: Mapped[str] = mapped_column(String(64))
+    virtual_key_id: Mapped[int] = mapped_column(Integer)
+    team: Mapped[str] = mapped_column(String(64))
+    service: Mapped[str] = mapped_column(String(64))
+    env: Mapped[str] = mapped_column(String(16))
+    priority: Mapped[str] = mapped_column(String(16))
+    method: Mapped[str] = mapped_column(String(10))
+    path: Mapped[str] = mapped_column(String(512))
+    query: Mapped[list[list[str]]] = mapped_column(JSON, default=list)
+    headers: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    body_enc: Mapped[bytes] = mapped_column(LargeBinary)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    result_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    finished_at: Mapped[str | None] = mapped_column(String(40), nullable=True)

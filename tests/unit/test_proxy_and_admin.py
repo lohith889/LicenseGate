@@ -50,6 +50,8 @@ def test_expired_key_rejected(client_with_double, register, issue_key) -> None: 
 
 
 def test_unknown_vendor(client_with_double, issue_key) -> None:  # type: ignore[no-untyped-def]
+    invalid = client_with_double.get("/proxy/nope/x", headers={"x-lg-key": "fake"})
+    assert invalid.status_code == 401 and invalid.json()["error"]["code"] == "LG_KEY_INVALID"
     key = issue_key(client_with_double)["key"]
     r = client_with_double.get("/proxy/nope/x", headers={"x-lg-key": key})
     assert r.status_code == 404 and r.json()["error"]["code"] == "LG_VENDOR_UNKNOWN"

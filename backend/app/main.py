@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -11,11 +12,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.admin import router as admin_router
+from app.api.audit import router as audit_router
 from app.api.licenses import router as licenses_router
 from app.compiler.policy_store import refresh
 from app.config import Settings
 from app.db.session import init_db, make_engine, make_sessionmaker
 from app.errors import LGError
+from app.proxy.deferred import drain_loop
 from app.proxy.router import router as proxy_router
 from app.security.redaction import REDACTOR, install_log_redaction
 from app.security.vault import Vault
@@ -37,11 +40,24 @@ def create_app(settings: Settings | None = None,
                     client_factory=client_factory or default_client_factory,
                     llm_factory=llm_factory)
     with state.sessions() as boot:
-        refresh(boot, state.policies)
+        refresh(boot, state.policies, state.policy_modes)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        await asyncio.to_thread(state.certificates.flush, state.sessions, sweep=True)
+        monitor = asyncio.create_task(state.certificates.run(state.sessions))
+        drain: asyncio.Task[None] | None = None
+        if settings.deferred_poll_seconds > 0:
+            drain = asyncio.create_task(drain_loop(state, settings.deferred_poll_seconds))
         yield
+        if drain is not None:
+            drain.cancel()
+            with suppress(asyncio.CancelledError):
+                await drain
+        monitor.cancel()
+        with suppress(asyncio.CancelledError):
+            await monitor
+        await asyncio.to_thread(state.certificates.flush, state.sessions)
         await state.aclose()
         engine.dispose()
 
@@ -64,7 +80,11 @@ def create_app(settings: Settings | None = None,
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    from app.api.console import install_console
+
+    install_console(app)
     app.include_router(admin_router)
+    app.include_router(audit_router)
     app.include_router(licenses_router)
     app.include_router(proxy_router)
     return app

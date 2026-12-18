@@ -137,6 +137,7 @@ Additional rules:
 3. PostgreSQL and Redis use TLS outside throwaway dev; the pub/sub channel is not exposed beyond the control network.
 4. **Vault:** vendor keys are *encrypted* at rest (they must be reversible to be used). Virtual keys and scanner fingerprints are stored only as *hashes* (HMAC). The master key comes from the environment or a secret manager, never the database, with a documented rotation procedure. Raw keys never appear in logs, errors, `usage_events`, the console or exports.
 5. Certificate expiry (`notAfter`) is tracked per vendor and raises a finding 30 days ahead.
+   The proxy captures the verified leaf expiry from the existing TLS stream. Background processing stores the latest observation in `vendor_certificates`. Startup and hourly sweeps check stored observations without contacting vendors. LG-W202 opens at 30 days remaining, escalates on expiry and resolves after a newer observation outside the warning window. A vendor without a recorded peer has unknown status. The recorded observation can become stale if traffic stops.
 6. `ops.on_cert_error` defaults to `fail_closed`: a failed handshake or pin mismatch never falls back to unverified HTTP.
 
 ### 3.8 Reliability and correctness rules
@@ -175,7 +176,13 @@ DriftPilot's `usage.py` is a good safety model (never executes code, byte-exact 
 
 **Delivery:** CLI, pre-commit hook, GitHub Action / GitLab CI template (SARIF, PR annotations, fail on new high-severity), scheduled full scans, `POST /api/audit/scan`; results stored with a triage workflow.
 
+The history reader checks the old and new line counts in each unified diff hunk. An incomplete hunk, excess body lines or an unsupported hunk header causes an input error. A stream cut between complete hunks still requires checking the Git exit status.
+
 **Shadow-usage layers** (each covers what the others cannot see): scanner (code and config) → vault fingerprints → reconciliation of vendor-reported against proxy-metered usage → optional egress allowlist → honeytoken keys → bounded git-history scan for leaked keys. Static analysis cannot see secret-manager fetches at runtime, reflection, runtime-built hosts or laptops; the later layers cover those.
+
+Admins register a generated decoy via `POST /api/honeytokens` (JSON field `token`, prefix `lg_decoy_` followed by 32–64 URL-safe alphanumeric, underscore or hyphen characters). The response identifies the registration by ID. The `honeytokens` table stores ID, HMAC digest, creation time and active status. Revoke with `POST /api/honeytokens/{identifier}/revoke`. Active decoy use records an audit event and a high-severity `HONEYTOKEN_USED` finding. The gateway rejects decoys with the same invalid-key response after revocation.
+
+The reviewed database scanner accepts bounded Git patches via `--history-stdin` (see README). Historical findings carry a commit `revision` in JSON and SARIF and leave the file SHA-256 empty. Known fingerprints and key digests support proven matches, including revoked decoys. Unmatched virtual-key and decoy patterns are probable.
 
 ---
 
@@ -198,7 +205,7 @@ DriftPilot's `usage.py` is a good safety model (never executes code, byte-exact 
 | `guards` | e.g. `pii_filter(mode: redact)` | Always-on checks |
 | `enforcement_rules[]` | `when`, `action`, `params` | Trigger over `quota_pct`, `burst_rate_pct`, `spend_usd`, `spend_pct_of_budget`, `forecast_days_to_limit`, `upstream_429_rate`; action from the closed catalog |
 | `ops` | `criticality`, `on_proxy_error`, `on_cert_error` | Business criticality and failure behavior |
-| `on_limit` | `mode`, `overage_cap_usd`/`_pct`, `then`, `override` | Behavior at 100% (Section 3.6) |
+| `on_limit` | `mode`, `overage_cap_usd`/`_pct`, `then`, `override`, `active_override` | Behavior at 100% (Section 3.6). `override` is the permission (`allowed`, `max_duration_minutes`, default 120, `requires_reason`); `active_override` is the time-boxed override in force (`mode`, `until`, `reason`, `by`), written only by the override endpoint |
 
 **Action catalog (closed):** `alert`, `enable_cache`, `throttle`, `shed`, `failover`, `downgrade_model`, `block`, `require_approval`, `allow_overage`, `defer`.
 
@@ -286,10 +293,16 @@ on_limit: { mode: defer, params: { retry_after: window_reset } }     # never dro
 ### 4.5 Endpoints
 - `ANY /proxy/{vendor}/{path}`: core egress proxy.
 - **Licenses and review:** `POST /api/licenses/compile`, `GET /api/licenses/drafts`, `GET /api/licenses/{id}/review`, `PATCH /api/licenses/{id}`, `POST /api/licenses/{id}/approve|reject|request-changes|re-extract|activate`.
-- **Limit behavior:** `PUT /api/vendors/{slug}/limit-policy`, `POST /api/vendors/{slug}/override`.
+- **Limit behavior (built in Phase 3, on the active license id):** `POST /api/licenses/{id}/limit-behavior` (mode, caps, `then`, reason; re-validated; applies to the next request), `POST /api/licenses/{id}/override` (mode, minutes, reason), `DELETE /api/licenses/{id}/override`, `POST /api/licenses/{id}/mode` (`observe` or `enforce`).
+- **Meters and deferred requests (Phase 3):** `GET /api/meters/{vendor}`, `GET /api/deferred`, `POST /api/deferred/drain`.
 - **Keys:** `POST /api/keys`, `POST /api/keys/{id}/rotate`, `POST /api/keys/{id}/revoke`.
 - **Analytics and reports:** `GET /api/analytics/usage`, `GET /api/analytics/forecast/{vendor}`, `GET /api/reports/api-bom`.
+  - The admin-only API-BOM returns a versioned JSON inventory of registered vendors with hostname, enabled state, configured minimum TLS and pin presence, last observed certificate, active approved policy summary, open finding count and logged requests grouped by team, service and environment. Counts cover attributed usage records retained for the requested vendor, including cache hits, refusals and requests routed to backups. They cannot be used as billed usage. The report omits credentials, URLs with paths, pins, request data and contract text.
+  - The admin forecast endpoint requires an active policy. It returns the effective request quota and window, sample count, requests per day, central and bounding days to exhaustion and latest numeric counters. Status is `unsupported`, `insufficient_history`, `reset_first`, `projected` or `exhausted`. The engine consumes the central estimate only for projected or exhausted request quotas. The first daily or monthly request starts observation. Estimates require six requests and 60 elapsed seconds unless already exhausted. Bounds beyond reset are null.
+  - Reconciliation compares changes since the first compatible response. A numeric limit must match the contractual daily or monthly request quota and the Unix reset timestamp must be within two seconds of the UTC boundary. `LG_RECONCILIATION_TOLERANCE_PCT` defaults to 10 percent of proxy delta. Higher vendor usage beyond tolerance raises `SHADOW_USAGE_SUSPECTED`, lower usage raises `USAGE_MISMATCH`. Lifecycle header presence raises `UPSTREAM_DEPRECATION` or `UPSTREAM_SUNSET`. See [runtime evidence](docs/evidence/runtime_analytics.md).
 - **Audit:** `POST /api/audit/scan` (path, git URL via safe fetch, or archive; `mode: full|incremental`, `baseline`, `format: json|sarif`), `GET /api/audit/findings`, `PATCH /api/audit/findings/{id}`.
+  - Admin scans accept a registered alias in `path`. Configure `LG_SCAN_ROOTS` as a JSON map of service names to trusted absolute directories, ZIP paths or pinned public GitHub URLs (`https://github.com/owner/repo#<40-lowercase-hex-commit>`). The default map is empty. Admin authentication is required. Incremental requests supply `changed` as a nonempty list of relative paths. Optional `baseline` contains prior fingerprint strings and affects the report only.
+  - Scanner metadata lives in `scanner_details` keyed by compliance finding ID with a unique fingerprint, redacted result, service, last seen and suppression expiry. GET lists scanner findings with optional `service`, `after` ID and `limit` (1–500). PATCH accepts `open`, `acknowledged`, `resolved` or `suppressed` plus a reason code. Only suppression requires a future timezone-aware `suppressed_until`. Expired suppressions read as open. Rediscovery reopens resolved findings. Scans never infer resolution from absence. Triage does not hide results from raw scans or override CLI gates.
 
 ---
 
@@ -442,6 +455,7 @@ Seven phases. Each phase ends only when its acceptance criteria pass. Phases bui
 **Build**
 - `meters.py` (request counters, burst windows, spend/token ledger, internal allowances); `policy_engine.py` as the pure `decide(...)`; policy loading from RAM with pub/sub refresh.
 - Full action catalog including `defer`, `allow_overage`, the `on_limit` handler with fallback chain and time-boxed override; response adapters; priority shedding; cache rules (3.8).
+- Semantics fixed in the build: a failover rule names its target with `params.target_vendor`; a failover is used only when a response adapter is registered and the target vendor is active, otherwise the primary serves and a `FAILOVER_UNAVAILABLE` finding is raised; an internal allowance below the real quota replaces it as the quota the thresholds use; cache hits and refused requests do not count against a meter; `defer` queues the request (body encrypted) in `deferred_requests` and replays it through the same decision after the window resets; `observe` mode forwards everything and records the decision it would have taken as `observed:<action>:<rule>`; shed and throttle rules never apply to `critical` priority keys.
 
 **Acceptance**
 - Vendors with different archetypes behave differently under the same load sweep (table-driven tests): cache at 80%, shed and failover at 95%, `on_limit` at 100%, requests-per-minute enforced, forbidden caching never served, critical vendors never blocked by default.
@@ -450,11 +464,34 @@ Seven phases. Each phase ends only when its acceptance criteria pass. Phases bui
 
 ### Phase 4: Scanner, reconciliation and forecasting
 **Scanner milestones**
+
+For a local Python repository call `app.scanner.scan.scan_repository(root, service, state)`.
+It reads approved active policy hosts and derives domain-separated HMAC fingerprints
+from the vault, including disabled vendors so leaked keys remain detectable.
+The lower-level `scan(root, service, catalog, secret)` accepts trusted inputs for tests.
+The compiler proposes an optional `catalog_sha256` field (64 lowercase hex characters)
+for matching bundled `vendor_catalog/<vendor>.yaml` files. Reviewers must confirm
+the digest or edit the draft. The scanner checks the approved digest, slug and host
+before using SDK classes, host aliases, env names or key prefixes. A mismatch stops
+catalog loading. Catalog entries do not modify proxy authentication or routing.
+Findings use
+repository-relative paths, one-based lines and zero-based UTF-8 byte columns. Config
+locations identify the line only. A linked bypass includes the definition and a
+`vault_match` flag. Local discovery skips symlinks and reports files over 1 MiB
+as unresolved. The current input is a local directory. Archive and remote intake
+belong to the later hardening milestone. See [M1 corpus and limits](docs/evidence/scanner_m1.md).
+
 - **M1 Core + Python:** IR, discovery, Python frontend, constant folding, vendor catalog, config resolver (all formats in 3.9), `bypass` and `credentials` rules, vault fingerprints. *Gate:* labeled corpus of at least 150 cases (literals, env vars, settings classes, 8 config formats, SDK clients, cross-module and class-method flows, negatives) with precision ≥ 95%, recall ≥ 90%, and every planted vault key found.
 - **M2 Data handling and transport:** taint engine; `cache_ttl`, `ai_forwarding`, `pii`, `secret_logging`, `tls` rules. *Gate:* per-rule precision and recall published in CI; unresolved cases reported, not dropped.
+  - The Python frontend emits source and sink facts with a depth bound of 24. The scanner reads approved `legal_invariants` for each vendor. Cache and AI forwarding restrictions follow the response source. PII permissions follow the recipient. A caller can declare fully qualified PII or secret sanitizers in a trusted catalog. The scanned repository cannot declare its own exceptions.
+  - Findings include a `clause` field identifying the applicable invariant or security rule. `site` identifies the sink and `definition` the tracked origin when available. An uncertain TTL or TLS setting retains its rule and carries `confidence=unresolved`. A depth cutoff or unknown chat client with tracked data produces an unresolved flow finding. See [M2 measurements and limits](docs/evidence/scanner_m2.md).
 - **M3 JS/TS frontend** on the same IR and rules. *Gate:* the same corpus ported with the same thresholds.
+  - Local discovery includes JS, JSX, TS, TSX, MJS, CJS, MTS and CTS. Tree-sitter parses the files. Relative imports use only the discovered file map, with up to four analysis passes. The frontend emits the same call and sink records used by Python. See [M3 corpus and limitations](docs/evidence/scanner_m3.md).
 - **M4 Delivery:** CLI, pre-commit, CI action, SARIF, baselines, incremental scan, triage API. *Gate:* runs on at least 3 real open-source repositories with a documented false-positive review; one-file incremental scan in seconds; 100k-line repo within a stated time budget.
+  - Incremental CLI input is a NUL-delimited list of root-relative paths from Git. The scanner rebuilds the import graph and reports changed sources and transitive importers. Non-source changes and matched configuration credentials trigger a conservative full scan. Local synthetic targets are 60 seconds full and 10 seconds incremental for 100,000 lines. See [timing method](docs/evidence/scanner_m4.md).
+  - The local CLI accepts a trusted host list or an external reviewed SQLite database. JSON reports double as baselines. SARIF locations use one-based lines and retain the UTF-8 byte column in properties. The initial gate maps proven findings to high, probable to medium and unresolved to low. Environment weighting is pending. See [scanner usage](README.md#scanner).
 - **M5 Remediation and hardening:** suggested patches, DriftPilot PR hand-off, parser fuzzing, archive/URL intake tests. *Gate:* patches apply cleanly and a re-scan shows the finding gone.
+  - JSON findings may include a review-only patch with a SHA-256 digest and UTF-8 byte edits. CLI handoff exports these in LicenseGate's own format. A DriftPilot consumer is still required. ZIP limits are 8 MiB compressed, 24 MiB declared total, 1 MiB per member, 3,000 entries and 32 path components. Public GitHub intake uses codeload with no redirects. See README for supported edits and limitations.
 
 **Other work:** header sniffer (`Deprecation`, `Sunset`, rate limits) and certificate-expiry tracking; reconciliation (`SHADOW_USAGE_SUSPECTED`); optional egress allowlist; honeytoken keys; bounded git-history scan; burn-rate forecaster with ranges; API-BOM exporter.
 

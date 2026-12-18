@@ -16,3 +16,129 @@ python -m venv .venv
 .venv\Scripts\python scripts\run_gate.py --cert deploy\ca\gate.lg.localhost.pem --key deploy\ca\gate.lg.localhost-key.pem
 ```
 Network tests (`-m network`) call real public hosts. Secrets live only in `.env` and `deploy/ca/`, both gitignored.
+
+## Scanner
+
+After installing the editable package, run from the project root in PowerShell.
+
+```powershell
+.venv\Scripts\lg.exe scan tests/fixtures/sample_bad_repo --service checkout --host geoapify=api.geoapify.com --format sarif --fail-on-new-high
+```
+
+This fixture triggers one bypass at service.py line 7 and exits 1. Without
+`--fail-on-new-high` a successful scan exits 0. Input and configuration
+errors exit 2. Reports go to stdout. Repeat `--host vendor=hostname` for
+additional trusted hosts. Host mode does not load policies, SDK mappings
+or vault fingerprints. Missing policy constraints may yield unresolved findings.
+
+For approved policy and vault checks replace the host options with
+`--reviewed-db <path-to-trusted-licensegate.db>` outside the scanned tree.
+The CLI opens SQLite read-only and requires LG_MASTER_KEY and LG_KEY_HMAC_SECRET
+in the process environment. It does not load a dotenv file for these settings.
+Keep these credentials out of pull request jobs.
+
+Use the default JSON format to save a trusted baseline outside the scan root
+as UTF-8. Pass `--baseline <prior-report.json>` with the same service and
+scope. Existing results remain visible. A changed source location, rule,
+vendor, confidence, clause or linked definition can count as new. Replacing
+code at the same location with a similar violation can retain the old ID.
+
+### Bounded credential history
+
+Run from a trusted checkout in Git Bash with the reviewed database and
+environment above. Use a database initialized with the current schema.
+Pipe patches directly to the scanner since they may contain secrets.
+
+```bash
+set -o pipefail
+git --no-pager -c core.quotePath=false log -n 50 --no-color --format=%H --no-ext-diff --no-textconv --no-renames --src-prefix=a/ --dst-prefix=b/ -p -U0 -- |
+  lg scan . --service web --reviewed-db /trusted/path/lg.db --history-stdin --fail-on-new-high
+```
+
+Check the pipeline exit status before relying on the report. Incomplete
+diff hunks cause an input error. A download or Git failure between complete
+hunks can still leave a valid partial stream. This scans
+added text in the supplied patches only. It can miss binary content, merge
+changes, encoded credentials and older commits. Candidates are runs of at
+least eight ASCII letters, digits, underscores, dots or hyphens. The scanner
+rejects input exceeding 100 commits, 8 MiB, 64 KiB per line or 1,000 findings.
+
+### Pull request checks
+
+The LicenseGate PR workflow installs the CLI and annotation helper from the
+base revision. Both must already be reviewed and available there before the
+first PR check can succeed. It compares full host-mode scans of the base and
+proposed merge, emits annotations for new findings, uploads SARIF and fails
+on new high-severity results. No vault secrets are required. Host mode cannot
+enforce vendor-specific cache or AI constraints without approved policies.
+Branch protection and hosted verification are separate repository settings.
+
+### Local scanner API
+
+Register only trusted local checkouts on the backend. For example, add
+`LG_SCAN_ROOTS='{"checkout":"D:/projects/checkout"}'` to the backend environment
+and restart it. The default configuration enables no directories.
+
+Use the admin bearer token over TLS. Send `{"path":"checkout"}` to
+`POST /api/audit/scan`. For a partial scan add `"mode":"incremental"` and
+`"changed":["src/client.py"]`. Use `GET /api/audit/findings?service=checkout`
+to find the stored ID. Send `{"status":"acknowledged","reason":"investigating"}`
+to `PATCH /api/audit/findings/{id}`. Other reasons include `false_positive`,
+`accepted_risk`, `fixed` and `recheck`. Suppression also requires a future
+`suppressed_until` timestamp with a timezone. Triage affects the stored view.
+Reports still show suppressed findings.
+
+### ZIP, GitHub and review exports
+
+Use a local ZIP path with `--zip`, or a public GitHub HTTPS repository URL
+with `--revision` and a full lowercase commit SHA. For example, in PowerShell:
+
+```powershell
+.venv\Scripts\lg.exe scan https://github.com/encode/httpcore --revision 10a658221deb38a4c5b16db55ab554b0bf731707 --service review --host groq=api.groq.com
+```
+
+Archives are parsed in memory. Archive paths retain the top-level folder.
+Archive scans include ignored files and skip build and dependency directories.
+The API accepts registered aliases for ZIP paths and pinned GitHub snapshots.
+It does not accept arbitrary uploads or request-supplied remote URLs.
+
+JSON reports include optional patch suggestions. Use `--format handoff` for
+a review packet containing only suggested edits, their fingerprints and file
+identifiers. This is a LicenseGate format with no live DriftPilot integration.
+Confirm each original SHA-256, review byte offsets, apply a single suggestion
+and rescan before further edits. The scanner does not change files or open PRs.
+
+The initial Python proxy suggestion requires an existing os import and a
+simple requests.get call without authentication or query parameters. It assumes
+the gate CA is trusted by requests and that LG_VIRTUAL_KEY, LG_CLIENT_CERT
+and LG_CLIENT_KEY are provisioned. Verify the vendor base path before use.
+TTL edits cover positive policy ceilings and literal ex or timeout keywords.
+Forbidden caching requires a manual redesign. JS and TS edits remain manual.
+
+The optional pre-commit hook `licensegate-scan` takes arguments such as
+`[--service, checkout, --host, geoapify=api.geoapify.com]`. It runs a full
+local scan. It is not installed automatically.
+
+### Incremental scans
+
+From the repository root, pass both sides of renames as NUL-delimited paths.
+This example scans the checked-out working tree against a trusted main branch.
+Use Bash with pipefail so Git errors fail the job.
+
+```bash
+set -o pipefail
+git diff --no-renames --name-only -z origin/main...HEAD -- | lg scan . --service checkout --host geoapify=api.geoapify.com --diff-stdin --fail-on-new-high
+```
+
+In Windows PowerShell, keep the binary path list out of text pipelines. This
+example checks Git's exit code before passing its output to the scanner.
+
+```powershell
+.venv\Scripts\python -c "import subprocess as sp, sys; diff=sp.check_output(['git','diff','--no-renames','--name-only','-z','origin/main...HEAD','--']); sys.exit(sp.run([sys.executable,'-m','app.scanner.cli','scan','.','--service','checkout','--host','geoapify=api.geoapify.com','--diff-stdin','--fail-on-new-high'],input=diff).returncode)"
+```
+
+Only files reported by Git and their importers are in scope. The example
+excludes untracked changes. Use a full scan for a dirty checkout, changed
+policies or a new baseline. An empty diff selects no files. Changes outside
+the supported source extensions trigger a full scan, as can credentials in
+configuration files. Incremental output is a partial report.

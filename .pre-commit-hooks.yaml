@@ -1,0 +1,6 @@
+- id: licensegate-scan
+  name: LicenseGate scanner
+  entry: lg scan . --fail-on-new-high
+  language: python
+  pass_filenames: false
+  always_run: true

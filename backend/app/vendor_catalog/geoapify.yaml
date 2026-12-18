@@ -1,0 +1,4 @@
+vendor: geoapify
+hosts: [api.geoapify.com]
+env: [GEOAPIFY_API_KEY]
+auth: query

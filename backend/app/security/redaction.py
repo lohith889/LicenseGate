@@ -11,6 +11,7 @@ import re
 import threading
 
 VIRTUAL_KEY_RE = re.compile(r"\blg_(dev|staging|prod)_([a-z0-9-]{1,40})_[A-Za-z0-9]{32}\b")
+DECOY_RE = re.compile(r"lg_decoy_[A-Za-z0-9_-]{32,64}")
 _MIN_SECRET_LEN = 6  # shorter values would over-redact ordinary text
 
 
@@ -25,6 +26,7 @@ class Redactor:
                 self._secrets.add(secret)
 
     def redact(self, text: str) -> str:
+        text = DECOY_RE.sub("[redacted-decoy]", text)
         text = VIRTUAL_KEY_RE.sub(lambda m: f"lg_{m.group(1)}_{m.group(2)}_***", text)
         with self._lock:
             secrets = sorted(self._secrets, key=len, reverse=True)

@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.compiler.pdf import PAGE_MARK, split_pages
 from app.compiler.schema import METERS, Billing, Invariants, LicensePolicy, Limits, Ops
 from app.compiler.templates import classify, default_on_limit, starter_rules
+from app.scanner.catalog import draft_digest
 from app.security.http_client import TransportPolicy, make_client
 from app.security.redaction import REDACTOR
 
@@ -197,6 +198,17 @@ def quote_in_source(quote: str, source: str) -> bool:
     return True
 
 
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def value_in_quote(value: Any, quote: str) -> bool:
+    """Numbers must be written in the quote; a value the model computed itself is not verified."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return True
+    written = {float(m.group().replace(",", "")) for m in _NUMBER.finditer(quote)}
+    return float(value) in written
+
+
 def _find_page(quote: str, pages: dict[int, str]) -> int | None:
     fragments = _fragments(quote)
     if not fragments:
@@ -245,6 +257,8 @@ def needs_confirmation(path: str, meta: dict[str, Any]) -> bool:
     """True when ``meta`` (a FieldMeta as dict) must be confirmed or edited by a person."""
     if meta["source"] == "human":
         return False
+    if path == "catalog_sha256":
+        return True
     if path in ALWAYS_CONFIRM:
         return True
     if meta["source"] == "default":
@@ -325,6 +339,11 @@ def build_draft(slug: str, base_url: str, extraction: Extraction, source_text: s
             values[name] = value  # kept as a proposal; confidence 0 forces human confirmation
             continue
         values[name] = value
+        if not value_in_quote(value, cited.quote):
+            meta[path] = FieldMeta(path, "llm", value=value, quote=cited.quote, confidence=0.0,
+                                   page=_find_page(cited.quote, pages),
+                                   note="value is not written in the quote (derived by the model)")
+            continue
         meta[path] = FieldMeta(path, "llm", value=value, quote=cited.quote,
                                confidence=cited.confidence, page=_find_page(cited.quote, pages))
 
@@ -353,8 +372,13 @@ def build_draft(slug: str, base_url: str, extraction: Extraction, source_text: s
         meta.setdefault(path, FieldMeta(path, "default", note="contract silent; safe default"))
 
     archetype = classify(billing)
+    digest = draft_digest(slug, base_url)
+    if digest:
+        meta["catalog_sha256"] = FieldMeta(
+            "catalog_sha256", "default", value=digest,
+            note=f"Review vendor_catalog/{slug}.yaml before confirming its SHA-256 digest.")
     policy = LicensePolicy(
-        vendor=slug, base_url=base_url, billing=billing,
+        vendor=slug, base_url=base_url, billing=billing, catalog_sha256=digest,
         limits=Limits(requests_per_minute=values.get("requests_per_minute")),
         legal_invariants=inv, enforcement_rules=starter_rules(archetype, billing, inv),
         ops=Ops(criticality=criticality),  # type: ignore[arg-type]

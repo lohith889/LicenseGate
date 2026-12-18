@@ -39,6 +39,9 @@ def test_real_vendor_through_proxy(real_client, register, issue_key, admin) -> N
     assert "current" in body and "temperature_2m" in body["current"]
     usage = real_client.get("/api/usage", headers=admin).json()
     assert usage[0]["outcome"] == "forwarded"
+    inventory = real_client.get("/api/reports/api-bom", headers=admin).json()
+    cert = inventory["vendors"][0]["certificate"]
+    assert cert and cert["not_after"] > cert["observed_at"]
     assert (usage[0]["team"], usage[0]["service"]) == ("planning", "planner-service")
     assert real_client.get("/api/audit/verify", headers=admin).json()["usage_events"]["ok"]
 
@@ -96,3 +99,33 @@ async def test_real_world_pdf_is_parsed() -> None:
     from app.compiler.fetch import fetch_text
     text = await fetch_text("https://www.irs.gov/pub/irs-pdf/fw9.pdf")
     assert text.count("[[page ") == 6 and "Taxpayer" in text
+
+
+def test_real_vendor_is_stopped_by_an_internal_allowance(real_client, admin) -> None:  # type: ignore[no-untyped-def]
+    """Real enforcement on a real vendor: three real Open-Meteo calls, then LicenseGate refuses.
+
+    The allowance (3 a day) is far below Open-Meteo's own limit, so the real quota is never
+    approached. The fourth call is refused by the proxy and never leaves this machine.
+    """
+    from tests.conftest import make_helpers
+    from tests.unit.test_enforcement_proxy import policy_doc
+
+    lg = make_helpers(real_client, admin)
+    lg.vendor("open-meteo", OPEN_METEO)
+    lg.activate(policy_doc(
+        "open-meteo", OPEN_METEO,
+        billing={"meter": "requests", "daily_quota": 5000, "hard_cap": True,
+                 "internal_allowance": {"daily": 3}},
+        on_limit={"mode": "block"}))
+    key = lg.key(team="planning", service="planner-service")
+    params = {"latitude": 40.71, "longitude": -74.01, "current": "temperature_2m"}
+    statuses = [lg.call(key, "/v1/forecast", vendor="open-meteo", params=params).status_code
+                for _ in range(3)]
+    assert statuses == [200, 200, 200]
+    refused = lg.call(key, "/v1/forecast", vendor="open-meteo", params=params)
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "LICENSE_QUOTA_EXCEEDED"
+    meters = real_client.get("/api/meters/open-meteo", headers=admin).json()
+    assert meters["daily_used"] == 3 and meters["effective_quota"] == 3
+    usage = [u["outcome"] for u in real_client.get("/api/usage", headers=admin).json()]
+    assert usage.count("forwarded") == 3 and "enforced:block:on_limit:block" in usage

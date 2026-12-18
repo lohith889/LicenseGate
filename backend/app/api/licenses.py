@@ -234,7 +234,7 @@ def activate_license(license_id: int, request: Request, body: ActivateIn | None 
     st = _st(request)
     with st.sessions() as s:
         lic = review.activate(s, license_id, _actor(request), body.mode if body else "observe")
-        refresh(s, st.policies)
+        refresh(s, st.policies, st.policy_modes)
         return _brief(lic)
 
 
@@ -243,7 +243,56 @@ def change_mode(license_id: int, body: ActivateIn, request: Request) -> dict[str
     st = _st(request)
     with st.sessions() as s:
         lic = review.set_mode(s, license_id, _actor(request), body.mode)
-        refresh(s, st.policies)
+        refresh(s, st.policies, st.policy_modes)
+        return _brief(lic)
+
+
+class LimitBehaviorIn(BaseModel):
+    mode: str
+    reason: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    overage_cap_usd: float | None = None
+    overage_cap_pct: float | None = None
+    then: list[dict[str, Any]] = Field(default_factory=list)
+    acknowledge_block_without_cap: bool = False
+
+
+@router.post("/{license_id}/limit-behavior")
+def change_limit_behavior(license_id: int, body: LimitBehaviorIn, request: Request
+                          ) -> dict[str, Any]:
+    """What happens at 100% of the meter. Takes effect on the next request."""
+    st = _st(request)
+    on_limit = body.model_dump(exclude={"reason"}, exclude_none=True)
+    with st.sessions() as s:
+        lic = review.change_limit_behavior(s, license_id, _actor(request), on_limit, body.reason)
+        refresh(s, st.policies, st.policy_modes)
+        return _brief(lic)
+
+
+class OverrideIn(BaseModel):
+    mode: str
+    minutes: int
+    reason: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/{license_id}/override")
+def set_override(license_id: int, body: OverrideIn, request: Request) -> dict[str, Any]:
+    """A time-boxed emergency override of the limit behavior."""
+    st = _st(request)
+    with st.sessions() as s:
+        lic = review.set_override(s, license_id, _actor(request), mode=body.mode,
+                                  minutes=body.minutes, reason=body.reason, params=body.params)
+        refresh(s, st.policies, st.policy_modes)
+        return _brief(lic)
+
+
+@router.delete("/{license_id}/override")
+def clear_override(license_id: int, request: Request) -> dict[str, Any]:
+    st = _st(request)
+    with st.sessions() as s:
+        lic = review.clear_override(s, license_id, _actor(request))
+        refresh(s, st.policies, st.policy_modes)
         return _brief(lic)
 
 

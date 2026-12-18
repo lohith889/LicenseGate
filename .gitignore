@@ -36,6 +36,10 @@ Thumbs.db
 # Packaging
 *.egg-info/
 build/
+frontend/node_modules/
+frontend/dist/
 
 # Third-party vendor documents stay local
 vendor_docs/
+Policy PDF/
+licensegate_project_plan.md

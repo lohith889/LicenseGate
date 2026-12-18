@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.audit.chain import append_audit
 from app.compiler.extractor import Draft, FieldMeta, needs_confirmation
 from app.compiler.policy_store import active_policies
-from app.compiler.schema import LicensePolicy
+from app.compiler.schema import LIMIT_MODES, LicensePolicy
 from app.compiler.validator import Issue, has_errors, parse_policy, validate_policy
 from app.db.models import License, PolicyReview
 from app.db.session import utcnow_iso
@@ -268,6 +269,93 @@ def set_mode(session: Session, license_id: int, actor: str, mode: str) -> Licens
     lic.activation_mode = mode
     _touch(session, lic)
     _record(session, lic, actor, "mode_changed", reason=f"mode={mode}")
+    return lic
+
+
+def _require_active(session: Session, license_id: int) -> License:
+    lic = get_license(session, license_id)
+    if lic.status != "active" or lic.compiled_policy_json is None:
+        raise LGError(409, "LG_STATE_INVALID", "only an active policy has limit behavior")
+    return lic
+
+
+def _store_active_change(session: Session, lic: License, new_policy: dict[str, Any]) -> None:
+    """Validate and store a changed active policy; errors from the validator refuse the change."""
+    policy, issues = parse_policy(new_policy)
+    if policy is not None:
+        others = {k: v for k, v in active_policies(session).items() if k != lic.vendor_slug}
+        issues = validate_policy(policy, others)
+    errors = [i for i in issues if i.severity == "error"]
+    if errors:
+        raise LGError(422, "LG_LIMIT_BEHAVIOR_REJECTED", "the validator rejects this change",
+                      {"issues": _issues_payload(errors)})
+    lic.policy = copy.deepcopy(new_policy)
+    lic.compiled_policy_json = copy.deepcopy(new_policy)
+    lic.version_hash = policy_hash(new_policy)
+
+
+def change_limit_behavior(session: Session, license_id: int, actor: str,
+                          on_limit: dict[str, Any], reason: str | None) -> License:
+    """Operator decision: what happens at 100% of the meter. Audited; applies at once."""
+    lic = _require_active(session, license_id)
+    why = _require_reason(reason)
+    assert lic.compiled_policy_json is not None
+    before = lic.compiled_policy_json["on_limit"]
+    new_policy = copy.deepcopy(lic.compiled_policy_json)
+    # the permission config for overrides is kept; any override in force ends with the change
+    permission = before.get("override")
+    new_policy["on_limit"] = {**on_limit, "active_override": None,
+                              **({"override": permission} if permission else {})}
+    _store_active_change(session, lic, new_policy)
+    _touch(session, lic)
+    _record(session, lic, actor, "limit_behavior_changed", reason=why,
+            edits={"on_limit": {"before": before, "after": new_policy["on_limit"]}})
+    return lic
+
+
+def set_override(session: Session, license_id: int, actor: str, *, mode: str, minutes: int,
+                 reason: str | None, params: dict[str, Any] | None = None) -> License:
+    """A time-boxed emergency override of the limit behavior. A reason is required."""
+    lic = _require_active(session, license_id)
+    why = _require_reason(reason)
+    if mode not in LIMIT_MODES:
+        raise LGError(422, "LG_OVERRIDE_INVALID", f"mode must be one of {LIMIT_MODES}")
+    assert lic.compiled_policy_json is not None
+    new_policy = copy.deepcopy(lic.compiled_policy_json)
+    on_limit = new_policy["on_limit"]
+    permission = on_limit.get("override") or {}
+    longest = int(permission.get("max_duration_minutes", 120))
+    if permission.get("allowed") is False:
+        raise LGError(403, "LG_OVERRIDE_NOT_ALLOWED", "this policy does not allow overrides")
+    if not 1 <= minutes <= longest:
+        raise LGError(422, "LG_OVERRIDE_INVALID",
+                      f"an override lasts 1 to {longest} minutes for this policy")
+    if mode == "allow_overage" and not (on_limit.get("overage_cap_usd")
+                                        or on_limit.get("overage_cap_pct")):
+        raise LGError(422, "LG_OVERRIDE_INVALID",
+                      "an allow_overage override needs an overage cap on the policy")
+    until = (datetime.now(UTC) + timedelta(minutes=minutes)).isoformat()
+    on_limit["active_override"] = {"mode": mode, "until": until, "reason": why, "by": actor,
+                                   "params": params or {}}
+    parsed, issues = parse_policy(new_policy)
+    if parsed is None:
+        raise LGError(422, "LG_OVERRIDE_INVALID", "the override is not valid",
+                      {"issues": _issues_payload(issues)})
+    _store_active_change(session, lic, new_policy)
+    _touch(session, lic)
+    _record(session, lic, actor, "override_set", reason=why,
+            edits={"active_override": on_limit["active_override"]})
+    return lic
+
+
+def clear_override(session: Session, license_id: int, actor: str) -> License:
+    lic = _require_active(session, license_id)
+    assert lic.compiled_policy_json is not None
+    new_policy = copy.deepcopy(lic.compiled_policy_json)
+    new_policy["on_limit"]["active_override"] = None
+    _store_active_change(session, lic, new_policy)
+    _touch(session, lic)
+    _record(session, lic, actor, "override_cleared")
     return lic
 
 

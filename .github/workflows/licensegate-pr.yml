@@ -1,0 +1,50 @@
+name: LicenseGate PR
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install base revision scanner
+        run: |
+          if [[ ! -f trusted/scripts/annotate_scan.py || ! -f trusted/backend/app/scanner/cli.py ]]; then
+            echo "::error::The base revision needs the reviewed LicenseGate CLI and annotation helper before this check can run."
+            exit 2
+          fi
+          python -m pip install ./trusted
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - name: Compare proposed merge with base
+        shell: bash
+        run: |
+          args=(--service licensegate --host geoapify=api.geoapify.com --host groq=api.groq.com
+                --host open-meteo=api.open-meteo.com --host openweather=api.openweathermap.org
+                --host ticketmaster=app.ticketmaster.com --host calendarific=calendarific.com
+                --host openrouteservice=api.openrouteservice.org --host resend=api.resend.com
+                --host frankfurter=api.frankfurter.app)
+          lg scan trusted "${args[@]}" > "$RUNNER_TEMP/base.json"
+          status=0
+          lg scan candidate "${args[@]}" --baseline "$RUNNER_TEMP/base.json" \
+            --format sarif --fail-on-new-high > "$RUNNER_TEMP/scan.sarif" || status=$?
+          if (( status > 1 )); then exit "$status"; fi
+          python -I trusted/scripts/annotate_scan.py "$RUNNER_TEMP/scan.sarif"
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: licensegate-sarif
+          path: ${{ runner.temp }}/scan.sarif

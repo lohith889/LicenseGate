@@ -17,6 +17,7 @@ from app.compiler.extractor import (
     extract_draft,
     quote_in_source,
     select_excerpt,
+    value_in_quote,
 )
 from app.compiler.validator import has_errors, parse_policy, validate_policy
 
@@ -212,6 +213,15 @@ def test_build_draft_directly_from_extraction_object() -> None:
     assert draft.archetype == "hard_quota"
 
 
+def test_catalog_digest_requires_confirmation() -> None:
+    ex = Extraction.model_validate(good_llm_output())
+    draft = build_draft("groq", "https://api.groq.com", ex, SOURCE)
+    assert draft.policy["catalog_sha256"]
+    assert "catalog_sha256" in draft.low_confidence
+    other = build_draft("groq", "https://example.org", ex, SOURCE)
+    assert other.policy["catalog_sha256"] is None
+
+
 def test_quote_with_ellipsis_accepted_only_if_every_fragment_is_real() -> None:
     real = "Free accounts can send 100 emails per day ... the email is not queued"
     assert quote_in_source(real, SOURCE)
@@ -227,3 +237,19 @@ def test_quote_with_ellipsis_accepted_only_if_every_fragment_is_real() -> None:
     # an ellipsis cannot be used to smuggle in a tiny unverifiable quote
     assert not quote_in_source("... ...", SOURCE)
     assert not quote_in_source("abc ... def", SOURCE)
+
+
+def test_number_the_model_computed_itself_is_not_trusted() -> None:
+    source = "Keys have a quota of 5,000 API calls per day and 5 requests per second."
+    out = {
+        "daily_quota": {"found": True, "value": 5000, "confidence": 1.0,
+                        "quote": "a quota of 5,000 API calls per day"},
+        "requests_per_minute": {"found": True, "value": 300, "confidence": 1.0,
+                                "quote": "5 requests per second"},
+    }
+    draft = build_draft("tm", "https://app.example.com", Extraction.model_validate(out), source)
+    assert draft.field_meta["billing.daily_quota"].confidence == 1.0
+    derived = draft.field_meta["limits.requests_per_minute"]
+    assert derived.confidence == 0.0 and "derived" in derived.note
+    assert "limits.requests_per_minute" in draft.low_confidence
+    assert value_in_quote(5, "5 requests per second") and not value_in_quote(300, "5 per second")

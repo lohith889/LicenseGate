@@ -12,14 +12,23 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, SecretStr, field_validator
 from sqlalchemy import select
 
+from app.analytics.api_bom import Inventory, inventory
 from app.audit.chain import append_audit, verify_chain
-from app.db.models import AuditEntry, ComplianceFinding, UsageEvent, Vendor, VirtualKey
+from app.db.models import (
+    AuditEntry,
+    ComplianceFinding,
+    ScannerDetail,
+    UsageEvent,
+    Vendor,
+    VirtualKey,
+)
 from app.db.session import utcnow_iso
 from app.errors import LGError
 from app.registry import VendorIn, validate_vendor
+from app.security import honeytokens
 from app.security.vault import ENVIRONMENTS, PRIORITIES, hmac_hash, key_prefix, new_virtual_key
 from app.state import LGState
 
@@ -74,6 +83,21 @@ def register_vendor(body: VendorIn, request: Request) -> dict[str, Any]:
 def list_vendors(request: Request) -> list[dict[str, Any]]:
     with _state(request).sessions() as s:
         return [_vendor_out(v) for v in s.scalars(select(Vendor).order_by(Vendor.id))]
+
+
+class DecoyIn(BaseModel):
+    token: SecretStr
+
+
+@router.post("/honeytokens", status_code=201)
+def register_decoy(body: DecoyIn, request: Request) -> dict[str, str]:
+    return {"id": honeytokens.register(_state(request), body.token.get_secret_value())}
+
+
+@router.post("/honeytokens/{identifier}/revoke")
+def revoke_decoy(identifier: str, request: Request) -> dict[str, bool]:
+    honeytokens.revoke(_state(request), identifier)
+    return {"active": False}
 
 
 class KeyIn(BaseModel):
@@ -164,10 +188,12 @@ def list_usage(request: Request, limit: int = 100) -> list[dict[str, Any]]:
 @router.get("/findings")
 def list_findings(request: Request) -> list[dict[str, Any]]:
     with _state(request).sessions() as s:
-        rows = s.scalars(select(ComplianceFinding).order_by(ComplianceFinding.id))
-        return [{c: getattr(r, c) for c in (
+        rows = s.execute(select(ComplianceFinding, ScannerDetail).outerjoin(ScannerDetail)
+                         .order_by(ComplianceFinding.id))
+        return [{**{c: getattr(r, c) for c in (
             "id", "first_seen", "source", "vendor_id", "severity", "rule_id",
-            "evidence_redacted", "status")} for r in rows]
+            "evidence_redacted")}, "status": detail.effective_status() if detail else r.status}
+                for r, detail in rows]
 
 
 @router.get("/audit/verify")
@@ -178,3 +204,72 @@ def audit_verify(request: Request) -> dict[str, Any]:
             r = verify_chain(s, model)
             out[name] = {"ok": r.ok, "rows": r.rows, "head": r.head, "first_bad_id": r.first_bad_id}
         return out
+
+
+@router.get("/deferred")
+def list_deferred(request: Request, status: str | None = None) -> list[dict[str, Any]]:
+    from app.db.models import DeferredRequest
+    from app.proxy.deferred import queue_view
+
+    st: LGState = request.app.state.lg
+    with st.sessions() as s:
+        query = select(DeferredRequest).order_by(DeferredRequest.id.desc()).limit(200)
+        if status:
+            query = query.where(DeferredRequest.status == status)
+        return [queue_view(r) for r in s.scalars(query)]
+
+
+@router.post("/deferred/drain")
+async def drain_deferred_now(request: Request) -> dict[str, int]:
+    """Replay deferred requests that are due (a background loop does this on a timer)."""
+    from app.proxy.deferred import drain_deferred
+
+    st: LGState = request.app.state.lg
+    return await drain_deferred(st)
+
+
+@router.get("/reports/api-bom")
+def api_bom(request: Request) -> Inventory:
+    with _state(request).sessions() as session:
+        return inventory(session)
+
+
+@router.get("/analytics/forecast/{vendor}")
+def vendor_forecast(vendor: str, request: Request) -> dict[str, Any]:
+    from app.analytics.forecaster import forecast
+    from app.proxy.policy_engine import effective_quota
+
+    st = _state(request)
+    policy = st.policies.get(vendor)
+    if policy is None:
+        raise LGError(404, "LG_NO_POLICY", "no active policy for this vendor")
+    quota, window = effective_quota(policy)
+    with st.meters.lock:
+        state = st.meters.snapshot(vendor)
+        counters = st.monitor.latest.get(vendor)
+        estimate = forecast(state, quota if policy.billing.meter == "requests" else None, window)
+        return {"vendor": vendor, "quota": quota, "window": window, **estimate.model_dump(),
+                "counters": counters.model_dump() if counters and counters.reset > state.now
+                else None}
+
+
+@router.get("/meters/{vendor}")
+def vendor_meters(vendor: str, request: Request) -> dict[str, Any]:
+    """Live meter values and the policy metrics derived from them."""
+    from app.proxy.policy_engine import compute_metrics, effective_quota
+
+    st: LGState = request.app.state.lg
+    policy = st.policies.get(vendor)
+    state = st.meters.snapshot(vendor, policy.billing.burst_window_seconds or 1 if policy else 1)
+    out: dict[str, Any] = {
+        "vendor": vendor, "daily_used": state.daily_used, "monthly_used": state.monthly_used,
+        "minute_used": state.minute_used, "burst_used": state.burst_used,
+        "spend_usd": state.spend_usd, "tokens_used": state.tokens_used,
+        "policy_active": policy is not None,
+        "activation_mode": st.policy_modes.get(vendor),
+    }
+    if policy is not None:
+        quota, window = effective_quota(policy)
+        out.update({"effective_quota": quota, "quota_window": window,
+                    "metrics": compute_metrics(policy, state)})
+    return out

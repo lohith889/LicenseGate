@@ -1,0 +1,6 @@
+vendor: groq
+hosts: [api.groq.com]
+clients: [groq.Groq, groq.AsyncGroq, groq-sdk.Groq]
+env: [GROQ_API_KEY]
+auth: bearer
+prefixes: [gsk_]

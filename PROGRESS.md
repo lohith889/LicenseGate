@@ -257,8 +257,14 @@ History now rejects incomplete hunks and extra body lines. In test_history_corpu
 ### Verified (this session)
 - Offline pytest passed (`-m "not network and not llm"`), ruff passed, mypy passed on 59 files. `npm --prefix frontend run build` succeeded (23 modules, 195.7 kB JS). I did not open the console in a browser, so the UI itself is unchecked.
 
+### Slice 2: live feed, key list, revoke (2026-12-18)
+- `GET /api/console/feed?after=<id>` (viewer and up) returns usage events newer than `after` with vendor slug and key prefix; the UI polls every 2 s. `GET /api/console/keys` (reviewer and up). `POST /api/console/keys/{id}/revoke` (admin only, audited as `console.key.revoke`). Role ranks are enforced by the API (`at_least`).
+- `test_feed_keys_and_revoke`: feed rows equal the `usage_events` rows returned by `/api/usage` (request id, service, status, outcome); viewer gets 403 on keys and revoke, reviewer gets keys but 403 on revoke, admin revokes and the key's next proxy call returns `LG_KEY_REVOKED`, which then shows in the feed; the raw key and `key_hash` never appear in feed or keys responses.
+- Offline pytest 645 passed (16 deselected), ruff and mypy clean, frontend builds. Still not opened in a browser.
+- Deviation: the feed is polling (2 s), not SSE/WebSocket; latency to appear is up to about 2 s plus request time, not measured. The feed has no cost, cache hit/miss or rule columns (usage events do not store them; the decision is in `outcome`). Issue/rotate keys is not in the console yet.
+
 ### Not built / gaps (PLAN.md Phase 5 acceptance is NOT met)
-1. No live traffic feed, so "every feed event matches its `usage_events` row" is untested.
+1. Feed acceptance is covered by a test (see slice 2) but only for polling and the columns listed there.
 2. No Policy Review panel, Limit Behavior panel, key issue/rotate/revoke, scanner findings/triage, certificate status, reconciliation or API-BOM views in the UI. The APIs for most of these exist (admin token) but are not exposed through console sessions.
 3. Role checks exist for only one route; reviewer-versus-viewer permissions are not tested. Sessions are in process memory (lost on restart, single worker).
 4. Console roles are separate from the `X-LG-Actor` string used by the review workflow; four-eyes still compares strings.

@@ -259,6 +259,22 @@ def activate(session: Session, license_id: int, actor: str, mode: str) -> Licens
     return lic
 
 
+def retire(session: Session, license_id: int, actor: str, reason: str | None) -> License:
+    """Take an active policy out of service with no replacement (the vendor is gone).
+
+    The version is kept as ``superseded`` (history is never deleted). Requires a reason.
+    """
+    reason_text = _require_reason(reason)
+    lic = get_license(session, license_id)
+    if lic.status != "active":
+        raise LGError(409, "LG_STATE_INVALID", f"only an active policy can be retired "
+                      f"(state is '{lic.status}')")
+    lic.status = "superseded"
+    _touch(session, lic)
+    _record(session, lic, actor, "retired", reason=reason_text)
+    return lic
+
+
 def set_mode(session: Session, license_id: int, actor: str, mode: str) -> License:
     """Switch an active policy between observe (log only) and enforce."""
     if mode not in ("observe", "enforce"):

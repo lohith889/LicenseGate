@@ -265,6 +265,17 @@ def activate_license(license_id: int, request: Request, body: ActivateIn | None 
         return _brief(lic)
 
 
+@router.post("/{license_id}/retire")
+def retire_license(license_id: int, request: Request, body: ReasonIn | None = None
+                   ) -> dict[str, Any]:
+    """Take an active policy out of service without a replacement. Admin only (see console)."""
+    st = _st(request)
+    with st.sessions() as s:
+        lic = review.retire(s, license_id, _actor(request), body.reason if body else None)
+        refresh(s, st.policies, st.policy_modes)
+        return _brief(lic)
+
+
 @router.post("/{license_id}/mode")
 def change_mode(license_id: int, body: ActivateIn, request: Request) -> dict[str, Any]:
     st = _st(request)

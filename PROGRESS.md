@@ -415,6 +415,10 @@ The user answered four open questions in chat:
 
 The gate (mTLS required, port 8443) and TableTonight (port 8000) were restarted to load policy #14. Live `/api/currency` returned a real rate and `/api/plan` returned location, restaurants, weather, events and routes all `ok`. TableTonight now adds "Weather data by OpenWeather (https://openweathermap.org)" to the attribution list whenever OpenWeather serves the weather (previously it was missing). `tests/unit/test_tabletonight.py`: 11 passed; ruff clean. Attribution text is still to be checked on the rendered page.
 
+### Policy retire action built (2026-12-18)
+
+`POST /api/licenses/{id}/retire` (console: `/api/console/licenses/{id}/retire`, admin only) takes an **active** policy out of service with no replacement. It needs a non-empty reason (422 `LG_REASON_REQUIRED`), sets the version to `superseded` (history kept), writes a `retired` review record and `license.retired` audit entry, and reloads the proxy's policy set so the vendor is refused with `LG_NO_POLICY` when `require_policy` is on. Non-active versions get 409 `LG_STATE_INVALID`. Tests: `tests/unit/test_retire.py` (3). Offline suite: 695 passed, 20 deselected; ruff and mypy clean. The Ticketmaster retirement (#1) was done before this with a one-off script; it is not re-run.
+
 ## Phase 4 verification follow-up
 
 The tests workflow now reports all five M2 rules for Python, JavaScript and TypeScript. Local precision and recall were 100% for all 15 rows on 52 files per language. The summary command accepted the full output and rejected a missing TLS label. See [M2 evidence](docs/evidence/scanner_m2.md). Offline pytest passed 643 tests with 16 deselected and one warning. Ruff and mypy passed.

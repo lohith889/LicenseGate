@@ -118,6 +118,11 @@ def install_ops(router: APIRouter, at_least: Guard) -> None:
                  body: licenses.ActivateIn | None = None) -> dict[str, Any]:
         return licenses.activate_license(license_id, request, body)
 
+    @router.post("/licenses/{license_id}/retire", dependencies=[Depends(operator)])
+    def retire(license_id: int, request: Request,
+               body: licenses.ReasonIn | None = None) -> dict[str, Any]:
+        return licenses.retire_license(license_id, request, body)
+
     @router.post("/licenses/{license_id}/mode", dependencies=[Depends(operator)])
     def mode(license_id: int, body: licenses.ActivateIn, request: Request) -> dict[str, Any]:
         return licenses.change_mode(license_id, body, request)

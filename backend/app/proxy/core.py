@@ -331,10 +331,18 @@ async def execute(st: LGState, ident: KeyIdentity, rec: VendorRecord, inb: Inbou
         target_slug = str(decision.params["to"])
         adapter = st.adapters.lookup(rec.slug, target_slug)
         assert adapter is not None  # usable_targets only holds vendors with an adapter
-        target = _vendor_record(st, target_slug, usable_targets[target_slug])
-        path, query = adapter.request(inb.path, list(inb.query))
-        inb = replace(inb, path=path, query=query)
-        label = f"failover:{target_slug}"[:48]
+        try:
+            path, query = adapter.request(inb.path, list(inb.query))
+        except (ValueError, KeyError):
+            # This request has no equivalent at the backup: the primary serves it.
+            findings.append({"vendor_id": rec.id, "severity": "low",
+                             "rule_id": "FAILOVER_UNSUPPORTED_REQUEST",
+                             "evidence_redacted": f"{rec.slug} request has no equivalent at "
+                                                  f"{target_slug}"})
+        else:
+            target = _vendor_record(st, target_slug, usable_targets[target_slug])
+            inb = replace(inb, path=path, query=query)
+            label = f"failover:{target_slug}"[:48]
     elif decision.action == "downgrade_model":
         inb = replace(inb, body=_rewrite_model(inb.body, decision.params.get("from"),
                                                str(decision.params["to"])))
@@ -345,11 +353,20 @@ async def execute(st: LGState, ident: KeyIdentity, rec: VendorRecord, inb: Inbou
     findings.extend(st.monitor.inspect(target.slug, target.id, headers,
                                        st.policies.get(target.slug), st.meters,
                                        st.settings.reconciliation_tolerance_pct))
-    if decision.action == "failover":
+    if decision.action == "failover" and target is not rec:
         adapter = st.adapters.lookup(rec.slug, target.slug)
         assert adapter is not None
         if status < 400:
-            content = adapter.response(content)
+            try:
+                content = adapter.response(content)
+            except ValueError:  # includes pydantic.ValidationError
+                findings.append({"vendor_id": target.id, "severity": "medium",
+                                 "rule_id": "FAILOVER_RESPONSE_UNMAPPED",
+                                 "evidence_redacted": f"{target.slug} answer did not match the "
+                                                      f"expected shape"})
+                status, content = 502, b'{"error":{"code":"LG_FAILOVER_RESPONSE",' \
+                    b'"message":"the backup vendor answer could not be mapped"}}'
+                headers = {"content-type": "application/json"}
         headers["x-lg-failover"] = target.slug
     else:
         _record_cost(st, rec.slug, policy, content)

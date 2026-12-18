@@ -26,6 +26,13 @@ def default_client_factory(policy: TransportPolicy, timeout: float) -> httpx.Asy
     return make_client(policy, timeout=timeout)
 
 
+def _default_adapters() -> AdapterRegistry:
+    from app.proxy.weather_adapters import register_builtin
+    registry = AdapterRegistry()
+    register_builtin(registry)
+    return registry
+
+
 @dataclass
 class LGState:
     settings: Settings
@@ -41,7 +48,7 @@ class LGState:
     monitor: HeaderMonitor = field(default_factory=HeaderMonitor)
     certificates: CertificateTracker = field(default_factory=CertificateTracker)
     cache: ResponseCache = field(default_factory=ResponseCache)
-    adapters: AdapterRegistry = field(default_factory=AdapterRegistry)
+    adapters: AdapterRegistry = field(default_factory=lambda: _default_adapters())
     # Returns the LLM client for contract extraction; replaced by a double in tests.
     llm_factory: Callable[[], Any] | None = None
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import secrets
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import Any
 
 import pytest
 from cryptography.fernet import Fernet
+from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -18,6 +20,11 @@ from app.state import ClientFactory
 from tests.doubles.vendor import EchoVendor
 
 BASE = "https://api.geo.example.com"
+
+# Live-vendor test keys come from the gitignored .env; real environment variables win.
+for _name, _value in dotenv_values(Path(__file__).resolve().parents[1] / ".env").items():
+    if _value and _name.startswith("LG_TEST_"):
+        os.environ.setdefault(_name, _value)
 
 
 @pytest.fixture

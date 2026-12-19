@@ -1,0 +1,22 @@
+TableTonight ticket-strip photos
+
+All eight photos are AI-generated. They do not show real venues, real events or real people.
+They are decorative only and are not linked to any vendor data.
+
+Tool:     Figma generate_image (model gpt-image-2.5-flare), 1536 x 1024 PNG
+Date:     2026-12-19
+Edits:    cropped 5% from each side and 3% from top and bottom to remove film-border
+          marks, then resized to 640 x 427 and 320 x 213 WebP (sharp 0.34)
+Source:   Figma file "TableTonight - Box office redesign", nodes 1:2 to 1:9
+
+Shared style in every prompt: 35mm film photograph at night, warm practical light,
+shallow depth of field, visible film grain; no text, no signage letters, no logos.
+
+ticket-01  Dinner       candlelit bistro table for two beside a rain-streaked window
+ticket-02  Jazz         trio as silhouettes on a small stage, amber light, haze
+ticket-03  Theatre      close-up of marquee bulbs, no letters
+ticket-04  Rooftop      two cocktails on a ledge, skyline as bokeh
+ticket-05  Late supper  steaming bowl of ramen on a wooden counter
+ticket-06  Night walk   wet street after rain, yellow taxi with motion blur
+ticket-07  Comedy       microphone and stool under one spotlight, brick wall
+ticket-08  Gallery      visitors seen from behind looking at abstract paintings

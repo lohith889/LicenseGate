@@ -104,15 +104,44 @@ def test_page_renders_plan_and_escapes_vendor_text() -> None:
         assert "OpenWeather" in footer and "Geoapify" in footer
         assert calls and "city=Testville" in calls[0]
         page.evaluate("document.fonts.ready")
-        assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(247, 245, 240)"
-        assert page.evaluate("document.querySelector('figure img').src.startsWith('data:')")
-        assert page.evaluate("document.querySelector('figure img').naturalWidth > 0")
-        for width in (1440, 820, 360):
+        assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(235, 237, 236)"
+        assert page.evaluate("document.fonts.check('800 20px \"Big Shoulders\"')")  # inlined font loaded
+        assert page.locator(".ticket img").count() >= 8
+        page.wait_for_function(  # the first row's photos load from /static/img
+            "[...document.querySelectorAll('.row:first-child .ticket img')].slice(0, 8)"
+            ".every(i => i.complete && i.naturalWidth > 0)")
+        for width in (1440, 820, 375, 360):
             page.set_viewport_size({"width": width, "height": 900})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator("#restaurants button").first.click()
         assert page.input_value("#r-restaurant") == "Cafe One"
         assert len(calls) == 1
+        browser.close()
+
+
+TRACK_STATE = "getComputedStyle(document.querySelector('.track')).animationPlayState"
+
+
+def test_ticket_strip_pauses_on_hover() -> None:
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = _open(browser, [])
+        page.mouse.move(0, 0)
+        assert page.evaluate(TRACK_STATE) == "running"
+        box = page.locator(".tickets").bounding_box()  # tickets move, so hover by position
+        assert box
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        assert page.evaluate(TRACK_STATE) == "paused"
+        browser.close()
+
+
+def test_ticket_strip_does_not_move_with_reduced_motion() -> None:
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = _open(browser, [])
+        page.emulate_media(reduced_motion="reduce")
+        assert page.evaluate(
+            "getComputedStyle(document.querySelector('.track')).animationName") == "none"
         browser.close()
 
 
@@ -189,7 +218,7 @@ def test_live_plan_in_chrome_shows_real_sections() -> None:
         page.click("#plan-btn")
         page.wait_for_function(
             "document.getElementById('plan-status').textContent.includes('route:')", timeout=90_000)
-        status = page.inner_text("#plan-status")
+        status = page.text_content("#plan-status") or ""  # inside a closed <details>: not rendered
         assert "location: ok" in status and "restaurants: ok" in status, status
         assert page.locator("#restaurants li").count() >= 1
         assert page.inner_text("#attribution").strip() != ""
